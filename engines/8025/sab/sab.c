@@ -43,6 +43,13 @@
  *                                     Unity Standard Assets Bloom (High,
  *                                     2 blur iterations, spread 2.5 by
  *                                     default, Add); intensity 0 = off
+ *     sab_postfx_flare(intensity, threshold, saturation, r, g, b, a, stretch)
+ *                                     the Bloom's anamorphic lens flare
+ *                                     (lensflareMode Anamorphic: horizontal
+ *                                     streaks of the bright parts, tinted by
+ *                                     flareColorA x a x intensity, added to
+ *                                     the bloom); intensity 0 = off;
+ *                                     sab_postfx_load turns it off
  *     sab_postfx_zsplit(z)            sprite-queue z where the grading stops
  *                                     (default HUD_Z)
  *     sab_postfx_bullet(vig, darkness, sharpness, contrast, red, density, box, aspect)
@@ -54,6 +61,8 @@
  *                                     PhotoFilter colour (1, 0.5, 0.2) at
  *                                     density (> 0.01), and the LoFiPalette
  *                                     with it; all 0 = off
+ *   sab_rumble(port, msec)            the pad of port vibrates msec ms (Input_PLAYER.
+ *                                     VibrateGamepad), when its rumble option is on
  *     sab_postfx_lofi(lut, amount)    the LoFiPalette table: a 16^3 RGB file
  *                                     (node order as above), point sampled
  */
@@ -1383,6 +1392,9 @@ static int sab_pfx_zsplit = 0, sab_pfx_zsplit_set = 0;
 static unsigned char *sab_pfx_lut = NULL;
 static unsigned char sab_pfx_curves[3][256];
 static double sab_pfx_intensity = 0.0, sab_pfx_threshold = 0.5, sab_pfx_spread = 2.5;
+/* the anamorphic lens flare (Bloom.lensflareMode 1) */
+static double sab_fl_intensity = 0.0, sab_fl_threshold = 0.3, sab_fl_sat = 0.75, sab_fl_stretch = 2.5;
+static double sab_fl_col[4] = {0.4, 0.4, 0.8, 0.75};
 static unsigned char *sab_pfx_a = NULL;        /* graded frame before the bloom, RGB */
 /* duel bullet time (sab_postfx_bullet / sab_postfx_lofi) */
 static int sab_bt_vig = 0, sab_bt_box = 0;
@@ -1425,6 +1437,8 @@ HRESULT sab_postfx_load(ScriptVariant **varlist, ScriptVariant **pretvar, int pa
     int n;
 
     sab_ret_long(pretvar, 0);
+    /* a level's post effects start without the lens flare (sab_postfx_flare) */
+    sab_fl_intensity = 0.0;
     if(!lp)
     {
         return S_OK;
@@ -1492,6 +1506,123 @@ HRESULT sab_postfx_bloom(ScriptVariant **varlist, ScriptVariant **pretvar, int p
     sab_pfx_intensity = i;
     sab_pfx_threshold = t;
     sab_pfx_spread = s;
+    *pretvar = NULL;
+    return S_OK;
+}
+
+HRESULT sab_postfx_flare(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
+{
+    DOUBLE v = 0;
+    int i;
+
+    sab_arg_double(varlist, 0, paramCount, &v);
+    sab_fl_intensity = v;
+    if(paramCount > 1 && sab_arg_double(varlist, 1, paramCount, &v))
+    {
+        sab_fl_threshold = v;
+    }
+    if(paramCount > 2 && sab_arg_double(varlist, 2, paramCount, &v))
+    {
+        sab_fl_sat = v;
+    }
+    for(i = 0; i < 4; i++)
+    {
+        if(paramCount > 3 + i && sab_arg_double(varlist, 3 + i, paramCount, &v))
+        {
+            sab_fl_col[i] = v;
+        }
+    }
+    if(paramCount > 7 && sab_arg_double(varlist, 7, paramCount, &v))
+    {
+        sab_fl_stretch = v;
+    }
+    *pretvar = NULL;
+    return S_OK;
+}
+
+/*
+ * The anamorphic flare of Unity's Bloom (Standard Assets, legacy): the
+ * quarter-size image's bright part (above the threshold, its saturation
+ * scaled: lerp(luminance, colour, saturation)) tinted by flareColorA x a x
+ * intensity, stretched horizontally (three stretch passes of growing width,
+ * then hollywoodFlareBlurIterations 2 blurs: here box blurs of the same
+ * reach, stretchWidth x {1, 2, 4, 2, 2} quarter-size texels x 4) and added
+ * to the bloom (which the bloom intensity then scales).
+ */
+static void sab_fl_hblur(int *a, int w, int h, int r, int *tmp)
+{
+    int x, y, c, k, n = 2 * r + 1;
+
+    for(y = 0; y < h; y++)
+    {
+        for(c = 0; c < 3; c++)
+        {
+            int sum = 0;
+            for(k = -r; k <= r; k++)
+            {
+                int xx = k < 0 ? 0 : (k >= w ? w - 1 : k);
+                sum += a[(y * w + xx) * 3 + c];
+            }
+            for(x = 0; x < w; x++)
+            {
+                int xo = x - r, xi = x + r + 1;
+                tmp[(y * w + x) * 3 + c] = sum / n;
+                xo = xo < 0 ? 0 : (xo >= w ? w - 1 : xo);
+                xi = xi < 0 ? 0 : (xi >= w ? w - 1 : xi);
+                sum += a[(y * w + xi) * 3 + c] - a[(y * w + xo) * 3 + c];
+            }
+        }
+    }
+    memcpy(a, tmp, (size_t)w * h * 3 * sizeof(int));
+}
+
+static void sab_fl_add(const unsigned char *src, unsigned char *bloom, int w, int h)
+{
+    int *a, *tmp, x, i, th = (int)(sab_fl_threshold * 255 + 0.5);
+    double k = sab_fl_col[3] * sab_fl_intensity;
+    static const int mul[5] = {1, 2, 4, 2, 2};
+
+    a = malloc((size_t)w * h * 3 * sizeof(int));
+    tmp = malloc((size_t)w * h * 3 * sizeof(int));
+    if(!a || !tmp)
+    {
+        free(a);
+        free(tmp);
+        return;
+    }
+    for(x = 0; x < w * h; x++)
+    {
+        const unsigned char *s = src + x * 3;
+        int r = s[0] > th ? s[0] - th : 0, g = s[1] > th ? s[1] - th : 0, b = s[2] > th ? s[2] - th : 0;
+        double l = 0.299 * r + 0.587 * g + 0.114 * b;
+        a[x * 3 + 0] = (int)((l + (r - l) * sab_fl_sat) * sab_fl_col[0] * k * 256);
+        a[x * 3 + 1] = (int)((l + (g - l) * sab_fl_sat) * sab_fl_col[1] * k * 256);
+        a[x * 3 + 2] = (int)((l + (b - l) * sab_fl_sat) * sab_fl_col[2] * k * 256);
+    }
+    for(i = 0; i < 5; i++)
+    {
+        int r = (int)(sab_fl_stretch * mul[i] * 4 * w / 160.0 + 0.5);
+        sab_fl_hblur(a, w, h, r < 1 ? 1 : r, tmp);
+    }
+    for(x = 0; x < w * h * 3; x++)
+    {
+        int v = bloom[x] + (a[x] >> 8);
+        bloom[x] = (unsigned char)(v > 255 ? 255 : (v < 0 ? 0 : v));
+    }
+    free(a);
+    free(tmp);
+}
+
+HRESULT sab_rumble(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
+{
+    LONG port = 0, ms = 0;
+
+    sab_arg_long(varlist, 0, paramCount, &port);
+    sab_arg_long(varlist, 1, paramCount, &ms);
+    if(port >= 0 && port < MAX_PLAYERS && savedata.joyrumble[port])
+    {
+        control_rumble((int)port, 1, (int)ms);
+    }
     *pretvar = NULL;
     return S_OK;
 }
@@ -2113,7 +2244,7 @@ static void sab_pfx_up2(const unsigned char *src, int w, int h, unsigned char *d
 void sab_postfx_apply(s_screen *scr)
 {
     int W, H, x, y, c, qw, qh, grading;
-    unsigned char *px, *q = NULL, *t = NULL, *b0 = NULL, *b1 = NULL, *tmp = NULL, *u1 = NULL, *u2 = NULL;
+    unsigned char *px, *q = NULL, *t = NULL, *b0 = NULL, *b1 = NULL, *tmp = NULL, *u1 = NULL, *u2 = NULL, *fl = NULL;
 
     if(!sab_postfx_active() || !scr || scr->pixelformat != PIXEL_32)
     {
@@ -2172,6 +2303,15 @@ void sab_postfx_apply(s_screen *scr)
             }
         }
         sab_pfx_tent(q, qw, qh, tmp);
+        if(sab_fl_intensity > 0)
+        {
+            /* the flare's source: the quarter image before the bloom's threshold */
+            fl = malloc((size_t)qw * qh * 3);
+            if(fl)
+            {
+                memcpy(fl, q, (size_t)qw * qh * 3);
+            }
+        }
         for(x = 0; x < qw * qh * 3; x++)
         {
             q[x] = (unsigned char)(q[x] > th ? q[x] - th : 0);
@@ -2184,6 +2324,12 @@ void sab_postfx_apply(s_screen *scr)
             q[x] = b0[x] > b1[x] ? b0[x] : b1[x];
         }
         sab_pfx_tent(q, qw, qh, tmp);
+        if(fl)
+        {
+            sab_fl_add(fl, q, qw, qh);
+            free(fl);
+            fl = NULL;
+        }
         sab_pfx_up2(q, qw, qh, u1);
         sab_pfx_up2(u1, qw * 2, qh * 2, u2);
         {
@@ -3242,6 +3388,8 @@ void sab_register_functions(List *list)
     List_InsertAfter(list, (void *)sab_postfx_load, "sab_postfx_load");
     List_InsertAfter(list, (void *)sab_postfx, "sab_postfx");
     List_InsertAfter(list, (void *)sab_postfx_bloom, "sab_postfx_bloom");
+    List_InsertAfter(list, (void *)sab_postfx_flare, "sab_postfx_flare");
+    List_InsertAfter(list, (void *)sab_rumble, "sab_rumble");
     List_InsertAfter(list, (void *)sab_postfx_zsplit, "sab_postfx_zsplit");
     List_InsertAfter(list, (void *)sab_postfx_bullet, "sab_postfx_bullet");
     List_InsertAfter(list, (void *)sab_postfx_lofi, "sab_postfx_lofi");
