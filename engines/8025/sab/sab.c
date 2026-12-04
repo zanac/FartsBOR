@@ -2895,6 +2895,18 @@ static int sab_sc_parse(const char *path)
             {
                 q->fx = 0;
             }
+            if(q->fx == 3)
+            {
+                /* the sky: fp[1], fp[2] the images of _Day and _Sun */
+                int di = (int)q->fp[1], si = (int)q->fp[2];
+
+                if(di < 0 || di >= sab_sc.nimg || !sab_sc.img[di].px || si < 0 || si >= sab_sc.nimg
+                   || !sab_sc.img[si].px)
+                {
+                    q->fx = 0;
+                }
+                q->fp[15] = -1;
+            }
             if(q->fx == 2)
             {
                 /* the shader's rectangle; uv -> image px */
@@ -2974,7 +2986,14 @@ static void sab_sc_blit(s_screen *scr, int x, int y, void *arg)
             {
                 continue;
             }
-            if(q->blend == 2)
+            if(q->blend == 3)
+            {
+                /* multiply by lerp(1, colour, alpha) (Particles/Multiply) */
+                d[0] = (unsigned char)((d[0] * (255 * 255 - a * (255 - s[0])) + 32512) / 65025);
+                d[1] = (unsigned char)((d[1] * (255 * 255 - a * (255 - s[1])) + 32512) / 65025);
+                d[2] = (unsigned char)((d[2] * (255 * 255 - a * (255 - s[2])) + 32512) / 65025);
+            }
+            else if(q->blend == 2)
             {
                 d[0] = (unsigned char)((d[0] * s[0] + 127) / 255);
                 d[1] = (unsigned char)((d[1] * s[1] + 127) / 255);
@@ -3343,6 +3362,163 @@ static int sab_fx_slow;
 static double sab_fx_cost, sab_fx_cost_frame;
 static unsigned sab_fx_cost_at;
 
+/* a texel of an RGBA image at Unity uv (v up): point or bilinear, repeat or clamp */
+static void sab_fx_tex(const sab_sc_image *im, float u, float v, int bil, int rep, float *o)
+{
+    float x = u * im->w - 0.5f, y = (1 - v) * im->h - 0.5f, fx, fy, w[4];
+    int ix[2], iy[2], k, c;
+
+    if(!bil)
+    {
+        ix[0] = sab_fx_floor(x + 0.5f);
+        iy[0] = sab_fx_floor(y + 0.5f);
+        fx = fy = 0;
+    }
+    else
+    {
+        ix[0] = sab_fx_floor(x);
+        iy[0] = sab_fx_floor(y);
+        fx = x - ix[0];
+        fy = y - iy[0];
+    }
+    ix[1] = ix[0] + 1;
+    iy[1] = iy[0] + 1;
+    for(k = 0; k < 2; k++)
+    {
+        if(rep)
+        {
+            ix[k] = (ix[k] % im->w + im->w) % im->w;
+            iy[k] = (iy[k] % im->h + im->h) % im->h;
+        }
+        else
+        {
+            ix[k] = ix[k] < 0 ? 0 : (ix[k] >= im->w ? im->w - 1 : ix[k]);
+            iy[k] = iy[k] < 0 ? 0 : (iy[k] >= im->h ? im->h - 1 : iy[k]);
+        }
+    }
+    w[0] = (1 - fx) * (1 - fy);
+    w[1] = fx * (1 - fy);
+    w[2] = (1 - fx) * fy;
+    w[3] = fx * fy;
+    for(c = 0; c < 4; c++)
+    {
+        o[c] = (im->px[((size_t)iy[0] * im->w + ix[0]) * 4 + c] * w[0]
+                + im->px[((size_t)iy[0] * im->w + ix[1]) * 4 + c] * w[1]
+                + im->px[((size_t)iy[1] * im->w + ix[0]) * 4 + c] * w[2]
+                + im->px[((size_t)iy[1] * im->w + ix[1]) * 4 + c] * w[3]) * (1.0f / 255);
+    }
+}
+
+/* fx 3, SnB/Western_Tutorial_SKY (the Credits' sky, docs of the mod:
+   credits.md): opaque; the piece's image is _MainTex (the night sky, point,
+   repeat), the second image _Moon (point, clamp), fp[1] the image of _Day
+   (bilinear, repeat), fp[2] of _Sun (bilinear, clamp), fp[0] = _Dawn.
+   Rendered into the piece's cache when _Dawn changes. */
+static void sab_fx_sky_render(sab_sc_piece *q)
+{
+    const sab_sc_image *mt = &sab_sc.img[q->img], *mo = &sab_sc.img[q->fxaux], *dy = &sab_sc.img[(int)q->fp[1]],
+                       *sn = &sab_sc.img[(int)q->fp[2]];
+    float d = q->fp[0], S[4], Mo[4], Dy[4], N[4], r1[4], r2[4], R2[4], r0[4];
+    int i, j, c;
+
+    for(j = 0; j < q->h; j++)
+    {
+        float v = 1 - (j + 0.5f) / q->h;
+
+        for(i = 0; i < q->w; i++)
+        {
+            float u = (i + 0.5f) / q->w, w, a2, y0, qq, k, ax, t;
+            unsigned char *o = q->fxbuf + ((size_t)j * q->w + i) * 3;
+
+            sab_fx_tex(sn, (u + 0.4f * d * d - 0.3f) * (d + 0.9f) - (d - 0.1f) * 0.5f,
+                       (v + 0.8f - 1.5f * d) * (d + 0.9f) - (d - 0.1f) * 0.5f, 1, 0, S);
+            w = S[3] * fabsf(2 - d) * (1 - d);
+            a2 = S[3] * S[3];
+            r2[0] = (fabsf(2 - d) * S[3] + S[0]) * a2 * S[3];
+            r2[1] = (S[1] - w * 0.5f) * a2 * S[3];
+            r2[2] = (S[2] - w * 0.5f) * a2 * S[3];
+            r2[3] = S[3] * S[3] * S[3];
+            sab_fx_tex(dy, u, v, 1, 1, Mo);
+            Mo[1] += (1 - d) * 0.5f * (1 - v);
+            Mo[0] += (1 - d) * (1 - v);
+            r1[0] = r2[0] * 4 + Mo[0];
+            r1[1] = r2[1] * 4 + Mo[1];
+            r1[2] = r2[2] * 4 + Mo[2];
+            y0 = (0.4f * d * d - 0.1f) * (0.4f + u);
+            y0 = 2 * y0 * y0 * y0;
+            qq = 2 - y0 * y0;
+            sab_fx_tex(mo, u + 0.5f * d, v - (10 * u + 2) * d, 0, 0, Dy);
+            k = Dy[2] * 6;
+            k = k < 0 ? 0 : (k > 2 ? 2 : k);
+            k -= 50 * d;
+            k = (k < 0 ? 0 : (k > 1 ? 1 : k)) * Dy[3];
+            sab_fx_tex(mt, u + 0.4f * d, v, 0, 1, N);
+            for(c = 0; c < 3; c++)
+            {
+                R2[c] = k * (Dy[c] - N[c]) + N[c];
+            }
+            ax = (1 - v) * d * R2[2];
+            t = 3 * d * R2[2] * qq;
+            r0[0] = t + 2 * qq * ax + R2[0];
+            r0[1] = t + qq * ax + R2[1];
+            r0[2] = t + R2[2];
+            for(c = 0; c < 3; c++)
+            {
+                float vv = d * (r1[c] - r0[c]) + r0[c];
+
+                o[c] = (unsigned char)(vv <= 0 ? 0 : (vv >= 1 ? 255 : (int)(vv * 255 + 0.5f)));
+            }
+        }
+    }
+    q->fp[15] = d;
+}
+
+static void sab_fx_sky(s_screen *scr, int x, int y, sab_sc_piece *q)
+{
+    int i, j, x0 = x < 0 ? 0 : x, y0 = y < 0 ? 0 : y;
+    int x1 = x + q->w > scr->width ? scr->width : x + q->w, y1 = y + q->h > scr->height ? scr->height : y + q->h;
+    unsigned a = q->alpha >= 1 ? 255 : (q->alpha <= 0 ? 0 : (unsigned)(q->alpha * 255 + 0.5f));
+
+    if(!q->fxbuf)
+    {
+        q->fxbuf = calloc((size_t)q->w * q->h, 3);
+        if(!q->fxbuf)
+        {
+            return;
+        }
+        q->fp[15] = -1;
+    }
+    if(q->fp[15] != q->fp[0])
+    {
+        sab_fx_sky_render(q);
+    }
+    if(!a)
+    {
+        return;
+    }
+    for(j = y0; j < y1; j++)
+    {
+        unsigned char *d = (unsigned char *)scr->data + ((size_t)j * scr->width + x0) * 4;
+        const unsigned char *c = q->fxbuf + ((size_t)(j - y) * q->w + (x0 - x)) * 3;
+
+        for(i = x0; i < x1; i++, d += 4, c += 3)
+        {
+            if(a == 255)
+            {
+                d[0] = c[0];
+                d[1] = c[1];
+                d[2] = c[2];
+            }
+            else
+            {
+                d[0] = (unsigned char)((c[0] * a + d[0] * (255 - a) + 127) / 255);
+                d[1] = (unsigned char)((c[1] * a + d[1] * (255 - a) + 127) / 255);
+                d[2] = (unsigned char)((c[2] * a + d[2] * (255 - a) + 127) / 255);
+            }
+        }
+    }
+}
+
 /* sprite queue callback: a piece drawn by its native shader at (x, y) */
 static void sab_sc_fx(s_screen *scr, int x, int y, void *arg)
 {
@@ -3355,6 +3531,11 @@ static void sab_sc_fx(s_screen *scr, int x, int y, void *arg)
 
     if(!scr || scr->pixelformat != PIXEL_32 || q->img < 0 || q->img >= sab_sc.nimg || !sab_sc.img[q->img].px)
     {
+        return;
+    }
+    if(q->fx == 3)
+    {
+        sab_fx_sky(scr, x, y, q);
         return;
     }
     mt = &sab_sc.img[q->img];

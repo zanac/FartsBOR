@@ -176,7 +176,8 @@ pad (the camera is 32 units wide). A piece is drawn when it is on and its
 layer's owner is active (or it has none): group 0 below the level's
 bglayers (z `MIN_INT`, file order), group 1 at its depth (sorted with the
 entities), group 2 below the fglayers (`FRONTPANEL_Z`); blend 0 alpha, 1
-additive, 2 multiply. An emitter (shown with its owner) starts `rate`
+additive, 2 multiply (the image is the multiplier), 3 multiply by
+lerp(1, colour, image alpha × piece alpha) (`Particles/Multiply`). An emitter (shown with its owner) starts `rate`
 particles per second on the disc of `radius` around (x, y, z) (axes u, v),
 moves them along d at `speed` for `life` seconds and draws each as a white
 horizontal streak `length` long back along d, `width` thick, alpha random in
@@ -198,6 +199,7 @@ trigonometry from a table):
 | --- | --- | --- | --- | --- |
 | 1 | `SnB/ending_BG_SEA` (the Ending's sea) | the tile (repeat) | its `_AnimTex` (repeat, same size) | p0 `_Scroll` (set by `sab_scroll_fx`) |
 | 2 | `SnB/FloatingDebris` (the Ending's debris) | the sprite, unprojected | its `_AnimTex` region (same size, clamped) | p0 `_waveAmp`, p1 `_waveFreq`, p2-3 the drawn rectangle (w, h), p4-9 its pixel centre → image px (affine), p10-15 image px → uv (affine) |
+| 3 | `SnB/Western_Tutorial_SKY` (the Credits' sky) | `_MainTex` (point, repeat) | `_Moon` (point, clamp) | p0 `_Dawn` (set by `sab_scroll_fx`), p1 the image of `_Day` (bilinear, repeat), p2 of `_Sun` (bilinear, clamp) |
 
 The sea's static per-texel terms are computed once (a table of 16 floats a
 texel); its output is opaque, the debris' premultiplied (`Blend One
@@ -206,7 +208,9 @@ wobble's reach) is all 0 is the sprite's texel, one that is all under the
 water (red 1, green 0) draws nothing: only the waterline runs the shader.
 When the sea takes over 5 ms a frame (averaged), every fx piece is drawn
 every other frame from a cache of its pixels (piece-local, so the debris
-keep moving): a slow device. Formulas: the mod's docs/level13-ending.md.
+keep moving): a slow device. The sky (opaque, the piece's alpha blends it)
+is rendered into a cache when `_Dawn` changes. Formulas: the mod's
+docs/level13-ending.md and docs/credits.md.
 
 | Function | Description |
 | --- | --- |
