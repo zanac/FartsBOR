@@ -2431,7 +2431,15 @@ typedef struct
     int anim, nfr, *fr;         /* animated piece: anim index, frames (image, col, row; image -1 hidden) */
     int u;                      /* texture offset in px, wrapped (a scrolling material) */
     float uspeed, uacc;         /* "uv" line: px per second, accumulated */
+    int fx, fxaux;              /* "fx" line: native shader kind (1 sea, 2 floating debris), its second image */
+    unsigned char *fxdry;       /* debris: 1 where the shader is the plain sprite (no water texel near) */
+    unsigned char *fxbuf;       /* sea: its last pixels (RGB, piece-local) */
+    unsigned fxstamp;           /* sea: the frame they were drawn, their rectangle */
+    int fxc0, fxc1, fxr0, fxr1;
+    float fp[16], finv[6];      /* the shader's parameters; debris: uv -> image px (inverse of fp[10..15]) */
 } sab_sc_piece;
+
+static void sab_fx_dry(sab_sc_piece *q);
 
 typedef struct
 {
@@ -2474,12 +2482,15 @@ static struct
     int nimg, nlayer, nrec, npiece, nemit, nanim, ok;
     sab_sc_anim *anim;
     float x0, top;              /* "level <x0> <top>": game x of column 0, y + z of row 0 */
+    float time;                 /* seconds since the file was loaded (Unity _Time.y of the fx shaders) */
     sab_sc_emitter *emit;
     sab_sc_image *img;
     sab_sc_layer *layer;
     sab_sc_rec *rec;
     sab_sc_piece *piece;
 } sab_sc;
+
+static void sab_fx_free(void);
 
 static void sab_sc_free(void)
 {
@@ -2501,6 +2512,8 @@ static void sab_sc_free(void)
     {
         free(sab_sc.piece[i].path);
         free(sab_sc.piece[i].fr);
+        free(sab_sc.piece[i].fxdry);
+        free(sab_sc.piece[i].fxbuf);
     }
     for(i = 0; i < sab_sc.nanim; i++)
     {
@@ -2513,6 +2526,7 @@ static void sab_sc_free(void)
     free(sab_sc.piece);
     free(sab_sc.emit);
     memset(&sab_sc, 0, sizeof(sab_sc));
+    sab_fx_free();
 }
 
 /* the quoted tail of a line ("<path>"), or "" */
@@ -2554,6 +2568,7 @@ static void sab_sc_reset(void)
     {
         sab_sc.anim[i].frame = 0;
     }
+    sab_sc.time = 0;
 }
 
 /* an RGBA PNG of the pak */
@@ -2715,6 +2730,29 @@ static int sab_sc_parse(const char *path)
                 }
                 np++;
             }
+            else if(!strcmp(kw, "fx"))
+            {
+                /* fx <kind> <second image> <p0> ... : the previous piece is drawn by a native shader */
+                if(pass == 1 && np > 0)
+                {
+                    sab_sc_piece *q = &sab_sc.piece[np - 1];
+                    char *p = line;
+                    int k, used;
+
+                    if(sscanf(p, "fx %d %d%n", &q->fx, &q->fxaux, &used) == 2)
+                    {
+                        p += used;
+                        for(k = 0; k < 16 && sscanf(p, "%f%n", &q->fp[k], &used) == 1; k++)
+                        {
+                            p += used;
+                        }
+                    }
+                    else
+                    {
+                        q->fx = 0;
+                    }
+                }
+            }
             else if(!strcmp(kw, "uv"))
             {
                 float sp = 0;
@@ -2843,6 +2881,33 @@ static int sab_sc_parse(const char *path)
             }
             q->w = im ? im->w : 0;
             q->h = im ? im->h : 0;
+            if(q->fx && (q->fxaux < 0 || q->fxaux >= sab_sc.nimg || !sab_sc.img[q->fxaux].px))
+            {
+                q->fx = 0;
+            }
+            if(q->fx == 2)
+            {
+                /* the shader's rectangle; uv -> image px */
+                float a = q->fp[10], b = q->fp[11], c = q->fp[12], d = q->fp[13], e = q->fp[14], f = q->fp[15];
+                float det = a * e - b * d;
+
+                q->w = (int)q->fp[2];
+                q->h = (int)q->fp[3];
+                if(det == 0)
+                {
+                    q->fx = 0;
+                }
+                else
+                {
+                    q->finv[0] = e / det;
+                    q->finv[1] = -b / det;
+                    q->finv[2] = (b * f - c * e) / det;
+                    q->finv[3] = -d / det;
+                    q->finv[4] = a / det;
+                    q->finv[5] = (c * d - a * f) / det;
+                    sab_fx_dry(q);
+                }
+            }
         }
     }
     strncpy(sab_sc.path, path, sizeof(sab_sc.path) - 1);
@@ -2927,6 +2992,571 @@ static void sab_sc_blit(s_screen *scr, int x, int y, void *arg)
                 d[2] = (unsigned char)((s[2] * a + d[2] * (255 - a) + 127) / 255);
             }
         }
+    }
+}
+
+
+/* ------------------------------------------------------------ fx pieces
+   Native ports of two pixel shaders of the Ending (LVL_ENDING), from their
+   compiled code (DXBC -> SPIR-V -> GLSL; the formulas: pipeline/export_scenery.py --fx,
+   docs/level13-ending.md). Point sampling, Unity uv (v up), _Time.y = sab_sc.time.
+
+   1 SnB/ending_BG_SEA: the piece's image is the tile (_MainTex, repeat), the
+     second image the _AnimTex (repeat); fp[0] = _Scroll (sab_scroll_fx);
+     opaque. The screen x of the pixel (ComputeScreenPos) is used too.
+   2 SnB/FloatingDebris: the piece's image is the sprite (_MainTex), the
+     second its _AnimTex region (same size, clamped); fp[0] _waveAmp,
+     fp[1] _waveFreq, fp[2..3] the rectangle drawn (w, h), fp[4..9] its
+     pixel centre (x + .5, y + .5) -> image px, fp[10..15] image px -> uv.
+     Output premultiplied (Blend One OneMinusSrcAlpha). */
+
+/* cos / sin from a table (4096 steps a turn, linear): the shaders' trigonometry
+   is most of their cost */
+#define SAB_FX_TRIG 4096
+static float sab_fx_tab[SAB_FX_TRIG + 1];
+static int sab_fx_tab_ok;
+
+/* floor of a float in int range (no libm call) */
+static int sab_fx_floor(float x)
+{
+    int i = (int)x;
+
+    return i - (x < (float)i);
+}
+
+static float sab_fx_cos(float x)
+{
+    float t = x * (SAB_FX_TRIG / 6.28318530718f), f;
+    int i;
+
+    if(!sab_fx_tab_ok)
+    {
+        for(i = 0; i <= SAB_FX_TRIG; i++)
+        {
+            sab_fx_tab[i] = (float)cos(i * 6.283185307179586 / SAB_FX_TRIG);
+        }
+        sab_fx_tab_ok = 1;
+    }
+    i = (int)t;
+    i -= t < (float)i;
+    f = t - (float)i;
+    i &= SAB_FX_TRIG - 1;
+    return sab_fx_tab[i] + (sab_fx_tab[i + 1] - sab_fx_tab[i]) * f;
+}
+
+static float sab_fx_sin(float x)
+{
+    return sab_fx_cos(x - 1.57079632679f);
+}
+
+static void sab_fx_texel(const sab_sc_image *im, int x, int y, float *c)
+{
+    const unsigned char *p = im->px + ((size_t)y * im->w + x) * 4;
+
+    c[0] = p[0] * (1.0f / 255);
+    c[1] = p[1] * (1.0f / 255);
+    c[2] = p[2] * (1.0f / 255);
+    c[3] = p[3] * (1.0f / 255);
+}
+
+/* clamp, point; image px */
+static void sab_fx_clamp(const sab_sc_image *im, float ix, float iy, float *c)
+{
+    int x = sab_fx_floor(ix), y = sab_fx_floor(iy);
+
+    x = x < 0 ? 0 : (x >= im->w ? im->w - 1 : x);
+    y = y < 0 ? 0 : (y >= im->h ? im->h - 1 : y);
+    sab_fx_texel(im, x, y, c);
+}
+
+static int sab_fx_clampi(int v)
+{
+    return v > 255 ? 255 : v;
+}
+
+static float sab_fx_sat(float v)
+{
+    return v < 0 ? 0 : (v > 1 ? 1 : v);
+}
+
+/* the sea's per-texel constants (the parts of the shader that do not move):
+   at texel k of the tile (and of its _AnimTex, the same size) */
+typedef struct
+{
+    int img, aux, w, h;
+    float *v;                   /* SAB_FX_SEAN floats a texel */
+} sab_fx_seacache;
+
+#define SAB_FX_SEAN 16
+static sab_fx_seacache sab_fx_seac[4];
+
+static void sab_fx_free(void)
+{
+    int i;
+
+    for(i = 0; i < 4; i++)
+    {
+        free(sab_fx_seac[i].v);
+    }
+    memset(sab_fx_seac, 0, sizeof(sab_fx_seac));
+}
+
+static const float *sab_fx_seatab(const sab_sc_piece *q)
+{
+    const sab_sc_image *mt = &sab_sc.img[q->img], *at = &sab_sc.img[q->fxaux];
+    sab_fx_seacache *c;
+    int i, x, y;
+
+    for(i = 0; i < 4; i++)
+    {
+        c = &sab_fx_seac[i];
+        if(c->v && c->img == q->img && c->aux == q->fxaux)
+        {
+            return c->v;
+        }
+    }
+    if(at->w != mt->w || at->h != mt->h)
+    {
+        return NULL;
+    }
+    for(i = 0; i < 4 && sab_fx_seac[i].v; i++)
+    {
+    }
+    if(i == 4)
+    {
+        return NULL;
+    }
+    c = &sab_fx_seac[i];
+    c->v = malloc(sizeof(float) * SAB_FX_SEAN * mt->w * mt->h);
+    if(!c->v)
+    {
+        return NULL;
+    }
+    c->img = q->img;
+    c->aux = q->fxaux;
+    c->w = mt->w;
+    c->h = mt->h;
+    for(y = 0; y < mt->h; y++)
+    {
+        for(x = 0; x < mt->w; x++)
+        {
+            float *v = c->v + ((size_t)y * mt->w + x) * SAB_FX_SEAN, a[4], m[4];
+            float u = (x + 0.5f) / mt->w, vv = 1.0f - (y + 0.5f) / mt->h, qq;
+
+            sab_fx_texel(at, x, y, a);
+            sab_fx_texel(mt, x, y, m);
+            /* as the first sample (a, at the pixel's own uv) */
+            v[0] = (float)cos(23 * u * a[0]);
+            v[1] = (float)sin(23 * u * a[0]);
+            v[2] = (float)cos(23 * vv * a[0]);
+            v[3] = (float)sin(23 * vv * a[0]);
+            v[4] = 0.5f * a[1] * 0.05f;
+            /* as the second sample (b, at the displaced uv) */
+            v[5] = (float)cos(15 * a[0] + 2 * a[1]);
+            v[6] = (float)sin(15 * a[0] + 2 * a[1]);
+            v[7] = ceilf(a[0]);
+            v[8] = ceilf(a[0]) + a[1];
+            qq = a[0] * 3.14f - a[1];
+            v[9] = 5 * qq;
+            v[10] = a[0] * (a[1] + a[0]) * 0.5f;
+            v[11] = a[1] * 0.5f;
+            /* the glint g = (max (cos, 0) / 2 v10)^2 v11 can not reach half a level: 0 */
+            if(0.25f * v[10] * v[10] * v[11] < 0.5f / 255)
+            {
+                v[10] = 0;
+            }
+            /* the tile, premultiplied */
+            v[12] = m[0] * m[3];
+            v[13] = m[1] * m[3];
+            v[14] = m[2] * m[3];
+            v[15] = m[3];
+        }
+    }
+    return c->v;
+}
+
+/* the sea at the piece's pixel (lx, ly); tc: cos / sin of 0.5 t and 2 t */
+static void sab_fx_sea(const sab_sc_piece *q, const float *tab, int lx, int ly, float sx, const float *tc, float *o)
+{
+    const sab_sc_image *mt = &sab_sc.img[q->img];
+    const float *a = tab + ((size_t)ly * mt->w + lx) * SAB_FX_SEAN, *b;
+    float t = sab_sc.time, u = (lx + 0.5f) / mt->w, v = 1.0f - (ly + 0.5f) / mt->h;
+    float w0, w2, u2, v2, r0w, c1, s, r3, x, m, g, k;
+    int tx, ty;
+
+    /* (cos (P + 0.5 t) + 1) / 2 * g * 0.05 */
+    w0 = (a[0] * tc[0] - a[1] * tc[1] + 1) * a[4];
+    w2 = (a[2] * tc[0] - a[3] * tc[1] + 1) * a[4];
+    u2 = u - 0.8f * w0;
+    v2 = v - 0.8f * w2;
+    r0w = 2 * (v2 - 0.5f);
+    u2 += q->fp[0] * 5 * (1 - v);
+    /* the texel at (u2, v2), repeat */
+    tx = sab_fx_floor(u2 * mt->w);
+    ty = mt->h - 1 - sab_fx_floor(v2 * mt->h);
+    while(tx < 0)
+    {
+        tx += mt->w;
+    }
+    while(tx >= mt->w)
+    {
+        tx -= mt->w;
+    }
+    while(ty < 0)
+    {
+        ty += mt->h;
+    }
+    while(ty >= mt->h)
+    {
+        ty -= mt->h;
+    }
+    b = tab + ((size_t)ty * mt->w + tx) * SAB_FX_SEAN;
+    /* sin (2 t - B) */
+    s = tc[3] * b[5] - tc[2] * b[6];
+    r3 = b[7] * s;
+    k = 0;
+    if(r3 > 0)
+    {
+        /* the sparkle (m = 0 when r3 <= 0) */
+        c1 = sab_fx_cos(100 * v2 * (v2 + sab_fx_sin(2 * u2)) + t);
+        x = (c1 * (1 - v2) + w0 * (4 + r3)) * (0.2f + (0.5f - sx));
+        x *= x;
+        m = sab_fx_sat(r3 * (1 - sab_fx_sat(x * 100 + r0w)));
+        k = (float)sab_fx_floor(v2 * m * s * b[8] * 80);
+    }
+    g = 0;
+    if(b[10] != 0)
+    {
+        g = sab_fx_cos(2 * t - 10 * v2 - b[9]) * 0.5f;
+        g = (g < 0 ? 0 : g) * b[10];
+        g = g * g * b[11];
+    }
+    o[0] = sab_fx_sat(b[12] + g + 0.01f + v2 * k * 0.0375f);
+    o[1] = sab_fx_sat(b[13] + g + 0.1f + v2 * k * 0.0875f);
+    o[2] = sab_fx_sat(b[14] + g + 0.05f - v2 * k / 8 * 0.02f);
+    o[3] = sab_fx_sat(b[15]);
+}
+
+static void sab_fx_debris(const sab_sc_piece *q, float lx, float ly, float *o)
+{
+    const sab_sc_image *mt = &sab_sc.img[q->img], *at = &sab_sc.img[q->fxaux];
+    const float *f = q->fp, *iv = q->finv;
+    float t = sab_sc.time, ix, iy, u, v, ow, du, b[4], c[4], al, h, g2, a;
+
+    ix = f[4] * (lx + 0.5f) + f[5] * (ly + 0.5f) + f[6];
+    iy = f[7] * (lx + 0.5f) + f[8] * (ly + 0.5f) + f[9];
+    if(ix < 0 || iy < 0 || ix >= mt->w || iy >= mt->h)
+    {
+        o[0] = o[1] = o[2] = o[3] = 0;
+        return;
+    }
+    if(q->fxdry && q->fxdry[(int)iy * mt->w + (int)ix] == 1)
+    {
+        /* above the water (no _AnimTex texel within the wobble): B = 0, the sprite's own texel */
+        sab_fx_texel(mt, (int)ix, (int)iy, c);
+        o[0] = c[0] * c[3] * c[3];
+        o[1] = c[1] * c[3] * c[3];
+        o[2] = c[2] * c[3] * c[3];
+        o[3] = c[3] * c[3] * c[3];
+        return;
+    }
+    u = f[10] * ix + f[11] * iy + f[12];
+    v = f[13] * ix + f[14] * iy + f[15];
+    ow = f[0] * sab_fx_cos(v * f[1] * (100 + 10 * t)) * 0.01f;
+    sab_fx_clamp(at, iv[0] * (u + ow) + iv[1] * v + iv[2], iv[3] * (u + ow) + iv[4] * v + iv[5], b);
+    du = b[0] * (1 - b[1]) * sab_fx_sin(v * b[2] + b[1]) * sab_fx_cos(b[2] * v * (1260 + 10 * t)) * 0.066f;
+    sab_fx_clamp(mt, iv[0] * (u + du) + iv[1] * v + iv[2], iv[3] * (u + du) + iv[4] * v + iv[5], c);
+    al = c[3] - b[0] * 0.5f * (2 - b[1]);
+    h = sab_fx_cos((b[2] + b[1]) * (300 + t));
+    g2 = b[1] * b[1];
+    h = (h < 0 ? 0 : h) * g2 * g2 * g2;
+    a = al + h;
+    o[0] = sab_fx_sat((c[0] + h) * a * c[3]);
+    o[1] = sab_fx_sat((c[1] + h) * a * c[3]);
+    o[2] = sab_fx_sat((c[2] + h) * a * c[3]);
+    o[3] = sab_fx_sat(a * a * c[3]);
+}
+
+
+/* debris: the image pixels where the shader reduces to the sprite (the
+   _AnimTex is 0 at every texel the wobble can reach: B = 0, no displacement,
+   no foam), for a plain copy */
+static void sab_fx_dry(sab_sc_piece *q)
+{
+    const sab_sc_image *mt = &sab_sc.img[q->img], *at = &sab_sc.img[q->fxaux];
+    float ua = q->fp[10], ub = q->fp[11];
+    int r, x, y, k;
+
+    if(!mt->px || !at->px || at->w != mt->w || at->h != mt->h || ub != 0 || ua == 0 || q->fp[13] != 0)
+    {
+        return;
+    }
+    /* the wobble: |_waveAmp| 0.01 in u, in image px, + 1 */
+    r = (int)ceilf(fabsf(q->fp[0]) * 0.01f / fabsf(ua)) + 1;
+    q->fxdry = malloc((size_t)mt->w * mt->h);
+    if(!q->fxdry)
+    {
+        return;
+    }
+    for(y = 0; y < mt->h; y++)
+    {
+        for(x = 0; x < mt->w; x++)
+        {
+            int dry = 1, sunk = 1;
+
+            for(k = x - r; k <= x + r && (dry || sunk); k++)
+            {
+                const unsigned char *p = at->px + ((size_t)y * at->w + (k < 0 ? 0 : (k >= at->w ? at->w - 1 : k))) * 4;
+
+                if(p[0] || p[1] || p[2])
+                {
+                    dry = 0;
+                }
+                if(p[0] != 255 || p[1])
+                {
+                    sunk = 0;
+                }
+            }
+            /* 1 dry; 2 under the water (B = (1, 0, b): alpha C.a - 1, nothing drawn for
+               an opaque or a clear texel); 0 the shader */
+            q->fxdry[(size_t)y * mt->w + x] = (unsigned char)(dry ? 1 : (sunk ? 2 : 0));
+        }
+    }
+}
+
+/* the sea's cost: the fx pieces are drawn every other frame from a cache
+   (piece-local: the debris keep bobbing) when the sea takes over
+   SAB_FX_SLOW_MS a frame (a slow device; the shaders' terms move slowly) */
+#define SAB_FX_SLOW_MS 5.0
+static unsigned sab_fx_frame;
+static int sab_fx_slow;
+static double sab_fx_cost, sab_fx_cost_frame;
+static unsigned sab_fx_cost_at;
+
+/* sprite queue callback: a piece drawn by its native shader at (x, y) */
+static void sab_sc_fx(s_screen *scr, int x, int y, void *arg)
+{
+    sab_sc_piece *q = (sab_sc_piece *)arg;
+    int i, j, x0, y0, x1, y1;
+    float o[4], pa = q->alpha, tc[4], t = sab_sc.time;
+    const float *tab = NULL;
+    const sab_sc_image *mt;
+    double t0 = 0;
+
+    if(!scr || scr->pixelformat != PIXEL_32 || q->img < 0 || q->img >= sab_sc.nimg || !sab_sc.img[q->img].px)
+    {
+        return;
+    }
+    mt = &sab_sc.img[q->img];
+    x0 = x < 0 ? 0 : x;
+    y0 = y < 0 ? 0 : y;
+    x1 = x + q->w > scr->width ? scr->width : x + q->w;
+    y1 = y + q->h > scr->height ? scr->height : y + q->h;
+    if(q->fx == 1)
+    {
+        /* the sea: opaque, a cache of its pixels (piece-local) */
+        if(!q->fxbuf)
+        {
+            q->fxbuf = calloc((size_t)q->w * q->h, 3);
+        }
+        if(sab_fx_slow && q->fxbuf && q->fxstamp + 1 == sab_fx_frame && x0 - x >= q->fxc0 && x1 - x <= q->fxc1
+           && y0 - y >= q->fxr0 && y1 - y <= q->fxr1 && pa >= 1)
+        {
+            for(j = y0; j < y1; j++)
+            {
+                unsigned char *d = (unsigned char *)scr->data + ((size_t)j * scr->width + x0) * 4;
+                const unsigned char *c = q->fxbuf + ((size_t)(j - y) * q->w + (x0 - x)) * 3;
+
+                for(i = x0; i < x1; i++, d += 4, c += 3)
+                {
+                    d[0] = c[0];
+                    d[1] = c[1];
+                    d[2] = c[2];
+                }
+            }
+            return;
+        }
+        tab = sab_fx_seatab(q);
+        if(!tab)
+        {
+            return;
+        }
+        t0 = sab_now();
+        tc[0] = sab_fx_cos(0.5f * t);
+        tc[1] = sab_fx_sin(0.5f * t);
+        tc[2] = sab_fx_cos(2 * t);
+        tc[3] = sab_fx_sin(2 * t);
+        for(j = y0; j < y1; j++)
+        {
+            unsigned char *d = (unsigned char *)scr->data + ((size_t)j * scr->width + x0) * 4;
+            unsigned char *c = q->fxbuf ? q->fxbuf + ((size_t)(j - y) * q->w + (x0 - x)) * 3 : NULL;
+
+            for(i = x0; i < x1; i++, d += 4)
+            {
+                unsigned char r, g, b;
+
+                sab_fx_sea(q, tab, i - x, j - y, (i + 0.5f) / scr->width, tc, o);
+                r = (unsigned char)(o[0] * o[3] * 255 + 0.5f);
+                g = (unsigned char)(o[1] * o[3] * 255 + 0.5f);
+                b = (unsigned char)(o[2] * o[3] * 255 + 0.5f);
+                if(c)
+                {
+                    c[0] = r;
+                    c[1] = g;
+                    c[2] = b;
+                    c += 3;
+                }
+                if(pa >= 1 && o[3] >= 1)
+                {
+                    d[0] = r;
+                    d[1] = g;
+                    d[2] = b;
+                }
+                else
+                {
+                    float k = 1 - o[3] * pa;
+
+                    d[0] = (unsigned char)(sab_fx_sat(r * (1.0f / 255) * pa + d[0] * (1.0f / 255) * k) * 255 + 0.5f);
+                    d[1] = (unsigned char)(sab_fx_sat(g * (1.0f / 255) * pa + d[1] * (1.0f / 255) * k) * 255 + 0.5f);
+                    d[2] = (unsigned char)(sab_fx_sat(b * (1.0f / 255) * pa + d[2] * (1.0f / 255) * k) * 255 + 0.5f);
+                }
+            }
+        }
+        q->fxstamp = sab_fx_frame;
+        q->fxc0 = x0 - x;
+        q->fxc1 = x1 - x;
+        q->fxr0 = y0 - y;
+        q->fxr1 = y1 - y;
+        /* the sea's time this frame (every sea piece), averaged */
+        if(sab_fx_cost_at != sab_fx_frame)
+        {
+            if(sab_fx_cost_frame > 0)
+            {
+                sab_fx_cost = sab_fx_cost * 0.9 + sab_fx_cost_frame * 0.1;
+                if(!sab_fx_slow && sab_fx_cost > SAB_FX_SLOW_MS)
+                {
+                    sab_fx_slow = 1;
+                    printf("sab_scroll: the sea takes %.1f ms a frame: drawn every other frame\n", sab_fx_cost);
+                }
+            }
+            sab_fx_cost_frame = 0;
+            sab_fx_cost_at = sab_fx_frame;
+        }
+        sab_fx_cost_frame += (sab_now() - t0) * 1000.0;
+        return;
+    }
+    /* the floating debris: premultiplied RGBA, cached as the sea's (piece-local) */
+    if(sab_fx_slow && !q->fxbuf)
+    {
+        q->fxbuf = calloc((size_t)q->w * q->h, 4);
+    }
+    if(sab_fx_slow && q->fxbuf && q->fxstamp + 1 == sab_fx_frame && x0 - x >= q->fxc0 && x1 - x <= q->fxc1
+       && y0 - y >= q->fxr0 && y1 - y <= q->fxr1)
+    {
+        for(j = y0; j < y1; j++)
+        {
+            unsigned char *d = (unsigned char *)scr->data + ((size_t)j * scr->width + x0) * 4;
+            const unsigned char *c = q->fxbuf + ((size_t)(j - y) * q->w + (x0 - x)) * 4;
+
+            for(i = x0; i < x1; i++, d += 4, c += 4)
+            {
+                unsigned a = c[3];
+
+                if(!a && !c[0] && !c[1] && !c[2])
+                {
+                    continue;
+                }
+                if(pa < 1)
+                {
+                    a = (unsigned)(a * pa + 0.5f);
+                    d[0] = (unsigned char)sab_fx_clampi((int)(c[0] * pa + 0.5f) + (d[0] * (255 - (int)a) + 127) / 255);
+                    d[1] = (unsigned char)sab_fx_clampi((int)(c[1] * pa + 0.5f) + (d[1] * (255 - (int)a) + 127) / 255);
+                    d[2] = (unsigned char)sab_fx_clampi((int)(c[2] * pa + 0.5f) + (d[2] * (255 - (int)a) + 127) / 255);
+                    continue;
+                }
+                d[0] = (unsigned char)sab_fx_clampi(c[0] + (d[0] * (255 - (int)a) + 127) / 255);
+                d[1] = (unsigned char)sab_fx_clampi(c[1] + (d[1] * (255 - (int)a) + 127) / 255);
+                d[2] = (unsigned char)sab_fx_clampi(c[2] + (d[2] * (255 - (int)a) + 127) / 255);
+            }
+        }
+        return;
+    }
+    for(j = y0; j < y1; j++)
+    {
+        unsigned char *d = (unsigned char *)scr->data + ((size_t)j * scr->width + x0) * 4;
+        unsigned char *c = (sab_fx_slow && q->fxbuf) ? q->fxbuf + ((size_t)(j - y) * q->w + (x0 - x)) * 4 : NULL;
+        const float *f = q->fp;
+
+        for(i = x0; i < x1; i++, d += 4, c += c ? 4 : 0)
+        {
+            float k, lx = (float)(i - x) + 0.5f, ly = (float)(j - y) + 0.5f;
+            float ix = f[4] * lx + f[5] * ly + f[6], iy = f[7] * lx + f[8] * ly + f[9];
+
+            if(c)
+            {
+                c[0] = c[1] = c[2] = c[3] = 0;
+            }
+            if(ix < 0 || iy < 0 || ix >= mt->w || iy >= mt->h)
+            {
+                continue;
+            }
+            if(q->fxdry && q->fxdry[(int)iy * mt->w + (int)ix] == 2)
+            {
+                continue;
+            }
+            if(q->fxdry && q->fxdry[(int)iy * mt->w + (int)ix] == 1)
+            {
+                /* above the water: the sprite's texel (rgb a^2, a^3) */
+                const unsigned char *s = mt->px + ((size_t)(int)iy * mt->w + (int)ix) * 4;
+
+                if(!s[3])
+                {
+                    continue;
+                }
+                if(s[3] == 255)
+                {
+                    if(c)
+                    {
+                        c[0] = s[0];
+                        c[1] = s[1];
+                        c[2] = s[2];
+                        c[3] = 255;
+                    }
+                    if(pa >= 1)
+                    {
+                        d[0] = s[0];
+                        d[1] = s[1];
+                        d[2] = s[2];
+                        continue;
+                    }
+                }
+            }
+            sab_fx_debris(q, lx - 0.5f, ly - 0.5f, o);
+            if(c)
+            {
+                c[0] = (unsigned char)(o[0] * 255 + 0.5f);
+                c[1] = (unsigned char)(o[1] * 255 + 0.5f);
+                c[2] = (unsigned char)(o[2] * 255 + 0.5f);
+                c[3] = (unsigned char)(o[3] * 255 + 0.5f);
+            }
+            if(o[3] <= 0 && o[0] <= 0 && o[1] <= 0 && o[2] <= 0)
+            {
+                continue;
+            }
+            /* premultiplied: d = o + d (1 - a), the piece's opacity on both */
+            k = 1 - o[3] * pa;
+            d[0] = (unsigned char)(sab_fx_sat(o[0] * pa + d[0] * (1.0f / 255) * k) * 255 + 0.5f);
+            d[1] = (unsigned char)(sab_fx_sat(o[1] * pa + d[1] * (1.0f / 255) * k) * 255 + 0.5f);
+            d[2] = (unsigned char)(sab_fx_sat(o[2] * pa + d[2] * (1.0f / 255) * k) * 255 + 0.5f);
+        }
+    }
+    if(sab_fx_slow && q->fxbuf)
+    {
+        q->fxstamp = sab_fx_frame;
+        q->fxc0 = x0 - x;
+        q->fxc1 = x1 - x;
+        q->fxr0 = y0 - y;
+        q->fxr1 = y1 - y;
     }
 }
 
@@ -3194,6 +3824,38 @@ HRESULT sab_scroll_uv(ScriptVariant **varlist, ScriptVariant **pretvar, int para
     return S_OK;
 }
 
+//sab_scroll_fx(path, k, value): parameter k of the native shader of every fx
+//piece at or below that path (the sea's _Scroll: k 0); returns the count
+HRESULT sab_scroll_fx(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
+{
+    const char *path = sab_arg_str(varlist, 0, paramCount);
+    LONG k = 0;
+    DOUBLE v = 0;
+    int i, found = 0;
+    size_t ln;
+
+    sab_arg_long(varlist, 1, paramCount, &k);
+    sab_arg_double(varlist, 2, paramCount, &v);
+    if(!path || k < 0 || k >= 16)
+    {
+        sab_ret_long(pretvar, 0);
+        return S_OK;
+    }
+    ln = strlen(path);
+    for(i = 0; i < sab_sc.npiece; i++)
+    {
+        const char *p = sab_sc.piece[i].path;
+
+        if(sab_sc.piece[i].fx && !strncmp(p, path, ln) && (p[ln] == 0 || p[ln] == '/'))
+        {
+            sab_sc.piece[i].fp[k] = (float)v;
+            found++;
+        }
+    }
+    sab_ret_long(pretvar, found);
+    return S_OK;
+}
+
 //sab_scroll_frame(dt, camleft): moves and recycles the active recyclers'
 //layers (camleft: world x of the screen's left edge), then queues the shown
 //pieces; once per frame
@@ -3207,6 +3869,8 @@ HRESULT sab_scroll_frame(ScriptVariant **varlist, ScriptVariant **pretvar, int p
     {
         return S_OK;
     }
+    sab_sc.time += (float)dt;
+    sab_fx_frame++;
     for(i = 0; i < sab_sc.nrec; i++)
     {
         sab_sc_rec *r = &sab_sc.rec[i];
@@ -3366,7 +4030,7 @@ HRESULT sab_scroll_frame(ScriptVariant **varlist, ScriptVariant **pretvar, int p
             z = FRONTPANEL_Z;
             sid = -1000000 + j;
         }
-        spriteq_add_callback(x, y, z, sid, sab_sc_blit, q);
+        spriteq_add_callback(x, y, z, sid, q->fx ? sab_sc_fx : sab_sc_blit, q);
     }
     return S_OK;
 }
@@ -3403,6 +4067,7 @@ void sab_register_functions(List *list)
     List_InsertAfter(list, (void *)sab_scroll_anim, "sab_scroll_anim");
     List_InsertAfter(list, (void *)sab_scroll_alpha, "sab_scroll_alpha");
     List_InsertAfter(list, (void *)sab_scroll_uv, "sab_scroll_uv");
+    List_InsertAfter(list, (void *)sab_scroll_fx, "sab_scroll_fx");
     List_InsertAfter(list, (void *)sab_postfx_post, "sab_postfx_post");
     List_InsertAfter(list, (void *)sab_postfx_vignette, "sab_postfx_vignette");
 }

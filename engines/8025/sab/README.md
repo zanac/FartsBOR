@@ -154,6 +154,7 @@ layer <index> <owner> <pad> "<path>"    owner: the recycler shown with it (-1: a
 recycler <index> <active> <margin> <n> <layer> <v> ... "<path>"
 piece <layer> <image> <col> <row> <depth> <blend> <order> <group> <x> <half width> <on> [<alpha>] "<path>"
 uv <px per second> "<path>"
+fx <kind> <image> <p0> ...                the previous piece drawn by a native shader
 anim <index> <layer> <frames> <fps> "<root>"
 apiece <anim> <depth> <blend> <order> <group> <on> <image:col:row | -> ... "<path>"
 emitter <owner> <x> <y> <z> <depth> <dx> <dy> <dz> <ux> <uy> <uz> <vx> <vy> <vz> <radius> <rate>
@@ -182,6 +183,25 @@ makes the pieces at or below the path scroll their image left at that
 speed, wrapping: a material whose texture offset moves with time (Unity
 `_Time`, the game seconds of `sab_scroll_frame`).
 
+An `fx` line (after a piece) draws that piece with a native port of a
+pixel shader of the game, per pixel on the 32-bit screen (point sampling,
+Unity uv with v up, `_Time.y` = the seconds since the file was loaded,
+trigonometry from a table):
+
+| kind | shader | the piece's image | `<image>` | parameters |
+| --- | --- | --- | --- | --- |
+| 1 | `SnB/ending_BG_SEA` (the Ending's sea) | the tile (repeat) | its `_AnimTex` (repeat, same size) | p0 `_Scroll` (set by `sab_scroll_fx`) |
+| 2 | `SnB/FloatingDebris` (the Ending's debris) | the sprite, unprojected | its `_AnimTex` region (same size, clamped) | p0 `_waveAmp`, p1 `_waveFreq`, p2-3 the drawn rectangle (w, h), p4-9 its pixel centre → image px (affine), p10-15 image px → uv (affine) |
+
+The sea's static per-texel terms are computed once (a table of 16 floats a
+texel); its output is opaque, the debris' premultiplied (`Blend One
+OneMinusSrcAlpha`). A debris pixel whose `_AnimTex` neighbourhood (the
+wobble's reach) is all 0 is the sprite's texel, one that is all under the
+water (red 1, green 0) draws nothing: only the waterline runs the shader.
+When the sea takes over 5 ms a frame (averaged), every fx piece is drawn
+every other frame from a cache of its pixels (piece-local, so the debris
+keep moving): a slow device. Formulas: the mod's docs/level13-ending.md.
+
 | Function | Description |
 | --- | --- |
 | `sab_scroll_load(path)` | load a scroll file (`""` unloads); the same path again resets it (layers back, recyclers to their file state); returns 1 on success |
@@ -191,4 +211,5 @@ speed, wrapping: a material whose texture offset moves with time (Unity
 | `sab_scroll_anim(root, t)` | the clip of an animated root at t seconds (frame 1 + t · fps, the last one held); t < 0: the rest pose (frame 0); 1 if found |
 | `sab_scroll_alpha(path, a)` | the opacity (0…1) of every piece at or below that object path (the image's alpha × a); returns the count |
 | `sab_scroll_uv(path, px)` | the image of every piece at or below that path drawn shifted left by px, wrapping (set by hand; a `uv` line moves it by itself); returns the count |
+| `sab_scroll_fx(path, k, value)` | parameter k of the native shader of every fx piece at or below that path (the sea's `_Scroll`: k 0); returns the count |
 | `sab_scroll_frame(dt, camleft)` | once per frame: move and recycle (camleft: world x of the screen's left edge), then queue the shown pieces |
