@@ -115,6 +115,12 @@ in `[ylo, yhi]` while it is on. Units are whatever the mod uses.
 | --- | --- |
 | `sab_camera(on, x, y)` | `1`: the engine's scroll position is set to (x, y) pixels every frame, after the engine's own scrolling; the level position follows x, so `at` spawns still work; `0`: back to the engine's scrolling |
 
+### Game
+
+| Function | Description |
+| --- | --- |
+| `sab_quit()` | quits the game (the main menu's QUIT): the engine's shutdown, then the frontend closes the core (`RETRO_ENVIRONMENT_SHUTDOWN`); never returns |
+
 ### Post effects
 
 A colour grade and a bloom applied to the 32-bit screen of a running level

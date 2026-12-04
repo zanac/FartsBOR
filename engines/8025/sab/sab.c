@@ -1613,6 +1613,16 @@ static void sab_fl_add(const unsigned char *src, unsigned char *bloom, int w, in
     free(tmp);
 }
 
+//sab_quit(): quit the game (the main menu's QUIT, Application.Quit): the
+//engine shuts down (its save, the logs) and the frontend closes the core
+//(RETRO_ENVIRONMENT_SHUTDOWN); never returns
+HRESULT sab_quit(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
+{
+    *pretvar = NULL;
+    borShutdown(0, "");
+    return S_OK;
+}
+
 HRESULT sab_rumble(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
 {
     LONG port = 0, ms = 0;
@@ -4054,6 +4064,7 @@ void sab_register_functions(List *list)
     List_InsertAfter(list, (void *)sab_postfx_bloom, "sab_postfx_bloom");
     List_InsertAfter(list, (void *)sab_postfx_flare, "sab_postfx_flare");
     List_InsertAfter(list, (void *)sab_rumble, "sab_rumble");
+    List_InsertAfter(list, (void *)sab_quit, "sab_quit");
     List_InsertAfter(list, (void *)sab_postfx_zsplit, "sab_postfx_zsplit");
     List_InsertAfter(list, (void *)sab_postfx_bullet, "sab_postfx_bullet");
     List_InsertAfter(list, (void *)sab_postfx_lofi, "sab_postfx_lofi");
