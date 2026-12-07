@@ -1,8 +1,8 @@
 # SAB: native script extensions (engine `8025_webm`)
 
 SAB adds C functions that OpenBOR scripts can call, for script-driven mods
-whose per-frame work is too heavy for the interpreter. It was written for the
-*Slaps And Beans* conversion (zanac/S-B) but every function is generic.
+whose per-frame work is too heavy for the interpreter. Every function is
+generic: nothing in it depends on a particular game.
 
 * Built only into the **`8025_webm`** engine (`-DSAB` in
   `libretro/engine.mk`); plain `8025` and the older engines are unchanged.
@@ -32,7 +32,7 @@ thirds of the script time. With SAB, arrays are stored unnamed and a pointer
 hash table finds the list node directly. Allocation, order and the shutdown
 dump of leaked variants are unchanged.
 
-Measured on the Slaps And Beans Western level (9000 frames, headless):
+Measured on a script-heavy test level (9000 frames, headless):
 146 s → 44 s.
 
 ## Engine change: no platform scans without platforms
@@ -47,7 +47,7 @@ place `animation->platform` is allocated); while the count is 0 every
 `check_platform*()` returns NULL at once, which is exactly what the scan
 would find. Mods that use platforms are unaffected.
 
-Measured on the Slaps And Beans Luna park level (headless, in-game
+Measured on a test level with many entities (headless, in-game
 fights): ~18 fps → ~120-150 fps.
 
 ## Engine change: indexed pack table for the direct reader
@@ -55,7 +55,7 @@ fights): ~18 fps → ~120-150 fps.
 The libretro glue opens files with the direct pak reader
 (`packfile_mode(0)`): stock `openPackfile()` read the pak's table entry by
 entry (several `read()` calls per entry) until the name matched, for every
-file opened. With a pak of 64,000 files (Slaps And Beans up to the Chase)
+file opened. With a test pak of 64,000 files
 the start took about 30 minutes. With SAB the table is read once per pak
 into a hash index (FNV-1a of the normalized name: case and slashes as the
 stock comparison) and each open is a lookup; the lowest-numbered match wins,
@@ -140,9 +140,8 @@ other mods are not affected.
 | `sab_postfx_grayscale(amount)` | Colorful `Grayscale` after the grading and the bloom: `rgb = lerp(rgb, 0.299 r + 0.587 g + 0.114 b, amount)`, below the z split; works with the grading off (the frame is then only greyed); 0 = off |
 
 Cost: about 3.5 ms per 640×360 frame on the build machine (one thread).
-The Slaps And Beans mod uses it for the Western camera chain (its
-`docs/postfx.md`); against that document's exact chain the engine output
-differs by 0.5 levels on average (max 6).
+Against an exact floating-point reference of the same chain the engine
+output differs by 0.5 levels on average (max 6).
 
 ### Scrolling backgrounds
 
@@ -191,15 +190,15 @@ speed, wrapping: a material whose texture offset moves with time (Unity
 `_Time`, the game seconds of `sab_scroll_frame`).
 
 An `fx` line (after a piece) draws that piece with a native port of a
-pixel shader of the game, per pixel on the 32-bit screen (point sampling,
+pixel shader, per pixel on the 32-bit screen (point sampling,
 Unity uv with v up, `_Time.y` = the seconds since the file was loaded,
 trigonometry from a table):
 
 | kind | shader | the piece's image | `<image>` | parameters |
 | --- | --- | --- | --- | --- |
-| 1 | `SnB/ending_BG_SEA` (the Ending's sea) | the tile (repeat) | its `_AnimTex` (repeat, same size) | p0 `_Scroll` (set by `sab_scroll_fx`) |
-| 2 | `SnB/FloatingDebris` (the Ending's debris) | the sprite, unprojected | its `_AnimTex` region (same size, clamped) | p0 `_waveAmp`, p1 `_waveFreq`, p2-3 the drawn rectangle (w, h), p4-9 its pixel centre → image px (affine), p10-15 image px → uv (affine) |
-| 3 | `SnB/Western_Tutorial_SKY` (the Credits' sky) | `_MainTex` (point, repeat) | `_Moon` (point, clamp) | p0 `_Dawn` (set by `sab_scroll_fx`), p1 the image of `_Day` (bilinear, repeat), p2 of `_Sun` (bilinear, clamp) |
+| 1 | animated sea (a tile scrolled and wobbled by a texture) | the tile (repeat) | its `_AnimTex` (repeat, same size) | p0 `_Scroll` (set by `sab_scroll_fx`) |
+| 2 | floating debris (a sprite bobbing on the waterline) | the sprite, unprojected | its `_AnimTex` region (same size, clamped) | p0 `_waveAmp`, p1 `_waveFreq`, p2-3 the drawn rectangle (w, h), p4-9 its pixel centre → image px (affine), p10-15 image px → uv (affine) |
+| 3 | sky with dawn (a night sky, a moon, a day image and a sun blended by `_Dawn`) | `_MainTex` (point, repeat) | `_Moon` (point, clamp) | p0 `_Dawn` (set by `sab_scroll_fx`), p1 the image of `_Day` (bilinear, repeat), p2 of `_Sun` (bilinear, clamp) |
 
 The sea's static per-texel terms are computed once (a table of 16 floats a
 texel); its output is opaque, the debris' premultiplied (`Blend One
@@ -209,8 +208,11 @@ water (red 1, green 0) draws nothing: only the waterline runs the shader.
 When the sea takes over 5 ms a frame (averaged), every fx piece is drawn
 every other frame from a cache of its pixels (piece-local, so the debris
 keep moving): a slow device. The sky (opaque, the piece's alpha blends it)
-is rendered into a cache when `_Dawn` changes. Formulas: the mod's
-docs/level13-ending.md and docs/credits.md.
+is rendered into a cache when `_Dawn` changes.
+
+Origin: the three `fx` kinds and the `sab_postfx_screenquad` fade
+reimplement pixel shaders of a third-party game, written from their compiled
+code; their uniform names (`_AnimTex`, `_Scroll`, `_Dawn`, ...) are kept.
 
 | Function | Description |
 | --- | --- |

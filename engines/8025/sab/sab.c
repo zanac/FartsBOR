@@ -2,8 +2,8 @@
  * SAB - native script extensions of the 8025_webm engine
  * ======================================================
  *
- * Generic helpers in C for script-driven OpenBOR mods (written for the
- * "Slaps And Beans" conversion, usable by any mod). Compiled only into the
+ * Generic helpers in C for script-driven OpenBOR mods, usable by any mod.
+ * Compiled only into the
  * 8025_webm engine (-DSAB); every function name starts with "sab_" so no
  * existing mod is affected. This file is #included at the end of
  * openborscript.c (it uses the script variant and array internals);
@@ -419,7 +419,7 @@ HRESULT sab_profile_dump(ScriptVariant **varlist, ScriptVariant **pretvar, int p
 /* ========================================================= navigation map */
 
 /*
- * File format (the "walk map" of the Slaps And Beans pipeline):
+ * File format (the "walk map"):
  *
  *   grid <x0> <z0> <cell> <columns>
  *   col <index> <n> <z0> <z1> <y0> <y1> [...]    n intervals of column index
@@ -1401,10 +1401,10 @@ static int sab_bt_vig = 0, sab_bt_box = 0;
 static double sab_bt_dark = 0, sab_bt_sharp = 0, sab_bt_contrast = 0, sab_bt_red = 1, sab_bt_density = 0,
               sab_bt_aspect = 16.0 / 9.0, sab_bt_lofi_amount = 0.17;
 static unsigned char *sab_bt_lofi = NULL;      /* 16^3 RGB */
-/* SnB/ScreenQuad _FadeOut (the level-complete wipe): F, shader time, noise 512^2 */
+/* screen-quad fade (a level-complete wipe): F, shader time, noise 512^2 */
 static double sab_sq_fade = 0, sab_sq_time = 0;
 static unsigned char *sab_sq_noise = NULL;
-/* Colorful Grayscale (the train roof's quicktime): blend amount, 0 off */
+/* Colorful Grayscale: blend amount, 0 off */
 static double sab_gs_amount = 0;
 
 /* Direct-mapped cache of graded colours (pixel art: few colours per frame). */
@@ -1420,7 +1420,7 @@ static int sab_postfx_grading(void)
 int sab_postfx_active(void)
 {
     /* the screen quad's fade too: the level complete wipe of a level
-       without grading (the Luna park) */
+       without grading) */
     return sab_postfx_grading() || sab_gs_amount > 0 || (sab_sq_fade > 0 && sab_sq_noise);
 }
 
@@ -1712,7 +1712,7 @@ static void sab_lut3(const unsigned char *L, int n, const unsigned char *src, un
 
 /* The post LUT (after the bloom and the bullet-time effects) and the static
    contrast vignette (CC_ContrastVignette enabled in the scene) of a camera
-   chain such as the Train's (docs of the mod: postfx.md). */
+   chain. */
 static unsigned char *sab_pp_lut = NULL;
 static int sab_pp_n = 0, sab_pv_on = 0;
 static double sab_pv_c[2], sab_pv_d[4], sab_pv_k[3];
@@ -1864,7 +1864,7 @@ HRESULT sab_postfx_lofi(ScriptVariant **varlist, ScriptVariant **pretvar, int pa
 }
 
 /*
- * sab_postfx_screenquad(fade, time [, noise_path]): SnB/ScreenQuad's _FadeOut
+ * sab_postfx_screenquad(fade, time [, noise_path]): a screen-quad _FadeOut
  * on the graded frame (docs/level-complete.md 3): per pixel, uv snapped to the
  * frame grid, n = noise(0.3 v, 0.8 v + 0.05 cos(10 u + 4 t)) (red channel,
  * bilinear, repeat), u += 3 F (n + 0.2), u > 1 -> black. fade 0 = off.
@@ -2389,7 +2389,7 @@ void sab_postfx_apply(s_screen *scr)
 /* ===================================================== scrolling background */
 
 /*
- * Unity's ScrollRecycler (docs of the mod: level2-train.md): layers of
+ * a ScrollRecycler-style scroller: layers of
  * sprites moved every frame by dt x v (per layer of a recycler) and
  * recycled to the right when they leave the camera on the left. The file
  * (pipeline/scroll_build.py):
@@ -2402,7 +2402,7 @@ void sab_postfx_apply(s_screen *scr)
  *   uv <px per second> "<path>"   the pieces at or below the path (listed
  *                            before) scroll their image left at that speed,
  *                            wrapping (a material whose texture offset moves
- *                            with _Time: the Train's SnB/Scroller windows)
+ *                            with _Time, e.g. scrolling windows)
  *   emitter <owner> <x> <y> <z> <depth> <dx> <dy> <dz> <ux> <uy> <uz> <vx> <vy> <vz> <radius> <rate>
  *           <life> <speed> <width> <length> <alpha min> <alpha max> "<path>"
  *   end
@@ -3026,14 +3026,14 @@ static void sab_sc_blit(s_screen *scr, int x, int y, void *arg)
 
 
 /* ------------------------------------------------------------ fx pieces
-   Native ports of two pixel shaders of the Ending (LVL_ENDING), from their
-   compiled code (DXBC -> SPIR-V -> GLSL; the formulas: pipeline/export_scenery.py --fx,
-   docs/level13-ending.md). Point sampling, Unity uv (v up), _Time.y = sab_sc.time.
+   Native ports of two pixel shaders of a third-party game, written from
+   their compiled code (DXBC -> SPIR-V -> GLSL); uniform names kept. Point
+   sampling, Unity uv (v up), _Time.y = sab_sc.time.
 
-   1 SnB/ending_BG_SEA: the piece's image is the tile (_MainTex, repeat), the
+   1 animated sea: the piece's image is the tile (_MainTex, repeat), the
      second image the _AnimTex (repeat); fp[0] = _Scroll (sab_scroll_fx);
      opaque. The screen x of the pixel (ComputeScreenPos) is used too.
-   2 SnB/FloatingDebris: the piece's image is the sprite (_MainTex), the
+   2 floating debris: the piece's image is the sprite (_MainTex), the
      second its _AnimTex region (same size, clamped); fp[0] _waveAmp,
      fp[1] _waveFreq, fp[2..3] the rectangle drawn (w, h), fp[4..9] its
      pixel centre (x + .5, y + .5) -> image px, fp[10..15] image px -> uv.
@@ -3409,8 +3409,8 @@ static void sab_fx_tex(const sab_sc_image *im, float u, float v, int bil, int re
     }
 }
 
-/* fx 3, SnB/Western_Tutorial_SKY (the Credits' sky, docs of the mod:
-   credits.md): opaque; the piece's image is _MainTex (the night sky, point,
+/* fx 3, sky with dawn (a native port of a pixel shader of a third-party
+   game, from its compiled code): opaque; the piece's image is _MainTex (the night sky, point,
    repeat), the second image _Moon (point, clamp), fp[1] the image of _Day
    (bilinear, repeat), fp[2] of _Sun (bilinear, clamp), fp[0] = _Dawn.
    Rendered into the piece's cache when _Dawn changes. */
@@ -3986,7 +3986,7 @@ HRESULT sab_scroll_alpha(ScriptVariant **varlist, ScriptVariant **pretvar, int p
 
 //sab_scroll_uv(path, px): the pieces of that path (or below it) drawn with
 //their image shifted left by px, wrapping (a material whose texture offset
-//scrolls, e.g. the Train's SnB/Scroller window quads); returns the count
+//scrolls, e.g. scrolling window quads); returns the count
 HRESULT sab_scroll_uv(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
 {
     const char *path = sab_arg_str(varlist, 0, paramCount);
