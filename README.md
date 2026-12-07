@@ -1,8 +1,15 @@
-# OpenBOR multi-engine (libretro core and standalone program)
+# FartsBOR (libretro core and standalone program)
 
-The **OpenBOR** beat 'em up engine with **several official OpenBOR releases**
-built in, picking the right one for each game. It comes in two forms built
-from the same code:
+**FartsBOR** — *Fully Adaptive Retrocompatibility & Turbo Scripting – Beats
+of Rage* — is a fork of the [OpenBOR](https://github.com/DCurrent/openbor)
+beat 'em up engine with the aim of running every OpenBOR game simply: it
+builds **several official OpenBOR releases** into one program and picks the
+right one for each game, so a frontend such as RetroArch, or a ready-made
+retro-gaming system like Batocera, needs a single core for all of them. It
+is an independent project, not affiliated with nor endorsed by the OpenBOR
+Team or Senile Team; the engines' code is theirs, under OpenBOR's licence.
+
+It comes in two forms built from the same code:
 
 * a [libretro](https://www.libretro.com/) **core** (`openbor_libretro.so` /
   `.dll` / `.dylib`) for RetroArch and other libretro frontends;
@@ -35,7 +42,7 @@ contains `.webm` files, while the plain `8025` engine stays single-threaded.
 OpenBOR versions are not fully compatible with each other: newer mods use
 commands, script functions and constants that older engines reject, and older
 mods can behave differently on newer engines. That is why players keep
-several OpenBOR executables around; this core does the choosing for them.
+several OpenBOR executables around; FartsBOR does the choosing for them.
 
 ### Extra engines
 
@@ -440,6 +447,10 @@ python3 test/make_test_mod.py /tmp/mod      # needs Pillow and ffmpeg
 
 ## License
 
-OpenBOR is distributed under the BSD-style license in [LICENSE](LICENSE)
-(the upstream readme is kept as [README-OpenBOR.md](README-OpenBOR.md)).
+FartsBOR is a fork of OpenBOR and is distributed under OpenBOR's BSD-style
+license in [LICENSE](LICENSE), whose copyright notices (Roel van Mastbergen &
+Senile Team, OpenBOR Team) are kept, as in every engine's own `LICENSE`. The
+upstream readme is kept as [README-OpenBOR.md](README-OpenBOR.md). The names
+of the Senile Team and the OpenBOR Team are used only to credit the original
+work, not to endorse this fork.
 Bundled dependencies keep their own licenses (see each directory in `deps/`).

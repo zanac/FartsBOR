@@ -1,5 +1,5 @@
 #!/bin/sh
-# Portable build helper for the OpenBOR multi-engine libretro core and
+# Portable build helper for the FartsBOR (OpenBOR fork) libretro core and
 # its standalone program.
 #
 #   ./build.sh                     native core build (Linux, macOS, MSYS2/MinGW)

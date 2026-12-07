@@ -1,8 +1,8 @@
 # Software Information
-display_name = "OpenBOR (multi-engine)"
-authors = "OpenBOR Team"
+display_name = "FartsBOR (OpenBOR multi-engine)"
+authors = "OpenBOR Team, FartsBOR"
 supported_extensions = "pak"
-corename = "OpenBOR"
+corename = "FartsBOR"
 license = "BSD"
 permissions = ""
 display_version = "3711 / 4153 / 6391 / 7555 / 7735 / 8025 / 8025_webm"
