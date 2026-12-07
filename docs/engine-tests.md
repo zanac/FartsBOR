@@ -29,7 +29,7 @@ Mods used (the closest available to each build):
 | 6391 | 2018-08-21 | Final Fight: Revival of Rage | boots |
 | 7555 | 2024-01-09 | Mighty Final Fight Forever | boots |
 | 7735 | 2025-05-04 | Saint Seiya Sagas | boots |
-| 8025, 8025_webm | 2026 | — | **not tested**: build 8025 loads still images only as PNG (upstream bd1033d5, 2026-06-01); every mod above uses GIF images and is refused at its first background. Needs a PNG mod (e.g. Streets of Rage X) |
+| 8025, 8025_webm | 2026 | the synthetic test mod with PNG images (`test/make_test_mod.py --png`) | boots; **no real mod tested**: build 8025 loads still images only as PNG (upstream bd1033d5, 2026-06-01), every real mod above uses GIF images and is refused at its first background |
 
 ## Extra engines
 
@@ -79,6 +79,6 @@ needs (the mod was made for a newer build): the engine stops with its
 message on screen and the core reports it, as with a standalone OpenBOR of
 that build.
 
-Still to test with a mod of their own era: 8025 / 8025_webm (a PNG mod),
-and, for a second opinion, the 5134 … 6297 builds with a mod of
+Still to test with a mod of their own era: 8025 / 8025_webm (a real mod
+with PNG images), and, for a second opinion, the 5134 … 6297 builds with a mod of
 May–July 2018.

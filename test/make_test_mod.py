@@ -82,7 +82,10 @@ def main():
     ap.add_argument("--video-mode", type=int, default=None,
                     help="write 'video N' (classic mode number, e.g. 0 = 320x240) "
                          "instead of 'video WxH', for 3.x engines")
+    ap.add_argument("--png", action="store_true",
+                    help="images as indexed PNG instead of GIF (build 8025 loads PNG only)")
     a = ap.parse_args()
+    ext = "png" if a.png else "gif"
     d = os.path.join(a.out, "data")
     os.makedirs(os.path.join(d, "sprites"), exist_ok=True)
     os.makedirs(os.path.join(d, "bgs"), exist_ok=True)
@@ -97,14 +100,14 @@ def main():
     write(os.path.join(d, "levels.txt"), "set Test\nz 160 232\n")
 
     for i, color in enumerate([(255, 255, 255), (255, 220, 0), (0, 220, 255), (255, 80, 80)]):
-        name = "font.gif" if i == 0 else "font%d.gif" % (i + 1)
+        name = "font.%s" % ext if i == 0 else "font%d.%s" % (i + 1, ext)
         make_font(os.path.join(d, "sprites", name), color)
 
     w, h = a.width, a.height
-    make_background(os.path.join(d, "bgs", "logo.gif"), w, h, "LOGO SCREEN", 0)
-    make_background(os.path.join(d, "bgs", "title.gif"), w, h, "TITLE SCREEN", 90)
-    make_background(os.path.join(d, "bgs", "titleb.gif"), w, h, "MENU SCREEN", 180)
-    make_background(os.path.join(d, "bgs", "loading.gif"), w, h, "LOADING", 270)
+    make_background(os.path.join(d, "bgs", "logo." + ext), w, h, "LOGO SCREEN", 0)
+    make_background(os.path.join(d, "bgs", "title." + ext), w, h, "TITLE SCREEN", 90)
+    make_background(os.path.join(d, "bgs", "titleb." + ext), w, h, "MENU SCREEN", 180)
+    make_background(os.path.join(d, "bgs", "loading." + ext), w, h, "LOADING", 270)
 
     make_wav(os.path.join(d, "sounds", "beep.wav"), 880, 80)
     make_wav(os.path.join(d, "sounds", "beep2.wav"), 1320, 120)
