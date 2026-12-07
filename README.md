@@ -38,7 +38,7 @@ The engines:
 | **v4.0 Build 7555** (2024) | [DCurrent/openbor@b1676f97](https://github.com/DCurrent/openbor/commit/b1676f97) | recent mods, e.g. *Mighty Final Fight Forever* |
 | **v4.0 Build 7735** (2025) | [DCurrent/openbor@f64d63c2](https://github.com/DCurrent/openbor/commit/f64d63c2fc4e0c6e8993a58fbce1816502fff63a) | 2025 mods, e.g. *Saint Seiya Sagas* (shipped with this build) |
 | **v4.0 Build 8025** (2026) | [DCurrent/openbor@787b6770](https://github.com/DCurrent/openbor/commit/787b6770409935137579715febf80cf7a529b748) | latest upstream |
-| **v4.0 Build 8025 + WebM** (`8025_webm`) | the same | mods with `.webm` videos (intros, logos, animated menus), e.g. *Streets of Rage X* (see below) |
+| **v4.0 Build 8025 + WebM** (`8025_webm`) | the same | mods with `.webm` videos (intros, logos, animated menus), e.g. *FOO* (see below) |
 
 `8025_webm` is build 8025 compiled with WebM video playback (VP8 video +
 Vorbis audio, as upstream's WebM-enabled builds) and with **FAB**, native
@@ -184,12 +184,12 @@ info folder) and load a mod's `.pak` file as content.
    used as is. The tag is case-insensitive and may be preceded by spaces:
 
    ```
-   SORX [ob8025_webm].pak
+   FOO [ob8025_webm].pak
    MFF4ever [ob7555].pak
    SFFG[ob4153].pak
    ```
 
-   A tagged pak is still found under its original name (`Paks/SORX.pak`)
+   A tagged pak is still found under its original name (`Paks/FOO.pak`)
    by mods that open their own pak to check it.
 3. **Auto-detection** (default). The `.pak` is scanned before starting: the
    commands of `models.txt`, `levels.txt` and of every model and level file
@@ -248,7 +248,7 @@ Buttons are remapped the standard way, in the frontend (RetroArch: *Quick
 Menu → Controls*). The engine's own *Control Options* menu is hidden: every
 player always uses the layout above (bindings saved in a mod's settings by
 another OpenBOR build are replaced), so all four players work out of the box.
-Mods that show button prompts (e.g. SoRX) show the layout above, as the
+Mods that show button prompts (e.g. FOO) show the layout above, as the
 frontend does not tell the core about its remaps.
 
 ### Core options
@@ -285,7 +285,7 @@ fartsbor [options] <game.pak>
 Examples:
 
 ```sh
-fartsbor "Paks/SORX [ob8025_webm].pak"          # engine from the file-name tag
+fartsbor "Paks/FOO [ob8025_webm].pak"          # engine from the file-name tag
 fartsbor --engine 6391 --fullscreen MyMod.pak   # force build 6391
 fartsbor.exe --list-engines
 ```
@@ -322,9 +322,9 @@ and scales it with nearest-neighbour filtering.
 The console window of `fartsbor.exe` shows the engine choice and the errors;
 the engine's own log is in `OpenBOR/<engine>/Logs/` next to the program.
 
-## Streets of Rage X
+## FOO
 
-SoRX ships with its own engine (a fork of upstream OpenBOR from mid 2026)
+FOO ships with its own engine (a fork of upstream OpenBOR from mid 2026)
 and a pak whose 4-byte magic was changed from `PACK` to `1D 11 14 7F` so
 that stock engines refuse it; the contents themselves are plain. Every
 engine of the core that checks the magic (3711, 4153, 6391, 8025 and
@@ -332,24 +332,24 @@ engine of the core that checks the magic (3711, 4153, 6391, 8025 and
 both magics, so the pak loads as shipped. To play it with the core or the
 program:
 
-1. Make the pak renamable: `python3 tools/sorx_renamable.py SORX.pak
-   "SORX [ob8025_webm].pak"`. A startup script (`loadPak` in
-   `data/scripts/loading.c`) opens `Paks/SORX.pak` or `Paks/1.0.0.pak` and
+1. Make the pak renamable: `python3 tools/sorx_renamable.py FOO.pak
+   "FOO [ob8025_webm].pak"`. A startup script (`loadPak` in
+   `data/scripts/loading.c`) opens `Paks/FOO.pak` or `Paks/1.0.0.pak` and
    shuts the game down when it finds neither; the tool removes that check
    (and writes the standard `PACK` magic), so the pak can have any name and
-   live anywhere. Its other fixed names (`Saves/SORX.set`, `Saves/SORX.sco`)
+   live anywhere. Its other fixed names (`Saves/FOO.set`, `Saves/FOO.sco`)
    are the game's own data files and do not depend on the pak's name.
-2. Without the tool, keep the game's layout and load `Paks/SORX.pak`.
-   `python3 tools/pak_fix_magic.py SORX.pak --in-place` only restores the
+2. Without the tool, keep the game's layout and load `Paks/FOO.pak`.
+   `python3 tools/pak_fix_magic.py FOO.pak --in-place` only restores the
    standard header, for other OpenBOR builds.
 
 The logos, the intro and the animated title screen are WebM videos, so the
 game runs on `8025_webm` (chosen automatically; the converted pak can also be
-named `SORX [ob8025_webm].pak`). On the plain `8025` engine the videos are
+named `FOO [ob8025_webm].pak`). On the plain `8025` engine the videos are
 skipped and the title screen stays black — press Start to continue.
 
 Both build 8025 engines also provide the two
-script extensions of the SoRX engine that the game uses:
+script extensions of the FOO engine that the game uses:
 `getplayerproperty(p, "device_name")` (reported as `"RetroPad"`) and
 `getplayerproperty(p, "button_<action>")` (the bound button, with Xbox-style
 names so the game's on-screen prompts pick the right icons).
