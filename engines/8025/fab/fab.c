@@ -1,58 +1,58 @@
 /*
- * SAB - native script extensions of the 8025_webm engine
+ * FAB - native script extensions of the 8025_webm engine
  * ======================================================
  *
  * Generic helpers in C for script-driven OpenBOR mods, usable by any mod.
  * Compiled only into the
- * 8025_webm engine (-DSAB); every function name starts with "sab_" so no
+ * 8025_webm engine (-DFAB); every function name starts with "fab_" so no
  * existing mod is affected. This file is #included at the end of
  * openborscript.c (it uses the script variant and array internals);
- * sab_register_functions() is called by Script_LoadSystemFunctions().
+ * fab_register_functions() is called by Script_LoadSystemFunctions().
  *
- * Reference: engines/8025/sab/README.md.
+ * Reference: engines/8025/fab/README.md.
  *
  *   Profiler
- *     sab_profile(on)                 1: reset and start, 0: stop
- *     sab_profile_dump(n)             log the n script/native functions with
+ *     fab_profile(on)                 1: reset and start, 0: stop
+ *     fab_profile_dump(n)             log the n script/native functions with
  *                                     the most self time
  *   Navigation map (free walkable area: z intervals per x column)
- *     sab_nav_load(path)              handle (cached per path) or 0
- *     sab_nav_free(h)                 forget a map (the next load re-reads it)
- *     sab_nav_sample(h, x, y, z, maxd, climb, out)
+ *     fab_nav_load(path)              handle (cached per path) or 0
+ *     fab_nav_free(h)                 forget a map (the next load re-reads it)
+ *     fab_nav_sample(h, x, y, z, maxd, climb, out)
  *                                     nearest walkable point (out[0..2]); 1/0
- *     sab_nav_floor(h, x, y, z)       floor height under (x, z) at most 1
+ *     fab_nav_floor(h, x, y, z)       floor height under (x, z) at most 1
  *                                     above y; y when none
- *     sab_nav_raycast(h, ax, az, bx, bz, y, step, out)
+ *     fab_nav_raycast(h, ax, az, bx, bz, y, step, out)
  *                                     march a -> b: 1 when blocked, out[0..1]
  *                                     = last walkable point (b when clear)
- *     sab_nav_patch(h, name, on)      switch a named patch
+ *     fab_nav_patch(h, name, on)      switch a named patch
  *   Camera
- *     sab_camera(on, x, y)            1: the engine's scroll is replaced by
+ *     fab_camera(on, x, y)            1: the engine's scroll is replaced by
  *                                     (x, y) every frame (level position
  *                                     follows x, so spawns "at" still work);
  *                                     0: back to the engine's scrolling
  *   Post effects (32-bit screens; what is queued below the split z is
  *   graded, the rest - HUD, texts - is drawn on top unchanged)
- *     sab_postfx_load(lut, curves)    a colour LUT file (N^3 RGB bytes, node
+ *     fab_postfx_load(lut, curves)    a colour LUT file (N^3 RGB bytes, node
  *                                     (r,g,b) at ((b*N + g)*N + r)*3) applied
  *                                     before the bloom, and an optional
  *                                     per-channel table (3 x 256 bytes, R G B)
  *                                     applied after it ("" = none); 1/0
- *     sab_postfx(on, curves)          enable; curves 0 skips the table
- *     sab_postfx_bloom(intensity, threshold[, spread])
+ *     fab_postfx(on, curves)          enable; curves 0 skips the table
+ *     fab_postfx_bloom(intensity, threshold[, spread])
  *                                     Unity Standard Assets Bloom (High,
  *                                     2 blur iterations, spread 2.5 by
  *                                     default, Add); intensity 0 = off
- *     sab_postfx_flare(intensity, threshold, saturation, r, g, b, a, stretch)
+ *     fab_postfx_flare(intensity, threshold, saturation, r, g, b, a, stretch)
  *                                     the Bloom's anamorphic lens flare
  *                                     (lensflareMode Anamorphic: horizontal
  *                                     streaks of the bright parts, tinted by
  *                                     flareColorA x a x intensity, added to
  *                                     the bloom); intensity 0 = off;
- *                                     sab_postfx_load turns it off
- *     sab_postfx_zsplit(z)            sprite-queue z where the grading stops
+ *                                     fab_postfx_load turns it off
+ *     fab_postfx_zsplit(z)            sprite-queue z where the grading stops
  *                                     (default HUD_Z)
- *     sab_postfx_bullet(vig, darkness, sharpness, contrast, red, density, box, aspect)
+ *     fab_postfx_bullet(vig, darkness, sharpness, contrast, red, density, box, aspect)
  *                                     the duel's bullet time after the bloom
  *                                     (docs/postfx.md 5): CC_ContrastVignette
  *                                     (vig 1, centre (0.71, 0.5), green/blue
@@ -61,20 +61,21 @@
  *                                     PhotoFilter colour (1, 0.5, 0.2) at
  *                                     density (> 0.01), and the LoFiPalette
  *                                     with it; all 0 = off
- *   sab_rumble(port, msec)            the pad of port vibrates msec ms (Input_PLAYER.
+ *   fab_rumble(port, msec)            the pad of port vibrates msec ms (Input_PLAYER.
  *                                     VibrateGamepad), when its rumble option is on
- *     sab_postfx_lofi(lut, amount)    the LoFiPalette table: a 16^3 RGB file
+ *     fab_postfx_lofi(lut, amount)    the LoFiPalette table: a 16^3 RGB file
  *                                     (node order as above), point sampled
  */
 
 #include <time.h>
 #include <math.h>
-#include "sab/sab_prof.h"
+#include "fab/fab_prof.h"
+#include "sab/sab_compat.h"   /* the old sab_* names (engines/8025/sab) */
 #include "png.h"
 
 /* ================================================================ helpers */
 
-static int sab_arg_double(ScriptVariant **v, int i, int n, DOUBLE *out)
+static int fab_arg_double(ScriptVariant **v, int i, int n, DOUBLE *out)
 {
     if(i >= n || !v[i])
     {
@@ -83,7 +84,7 @@ static int sab_arg_double(ScriptVariant **v, int i, int n, DOUBLE *out)
     return SUCCEEDED(ScriptVariant_DecimalValue(v[i], out));
 }
 
-static int sab_arg_long(ScriptVariant **v, int i, int n, LONG *out)
+static int fab_arg_long(ScriptVariant **v, int i, int n, LONG *out)
 {
     if(i >= n || !v[i])
     {
@@ -92,7 +93,7 @@ static int sab_arg_long(ScriptVariant **v, int i, int n, LONG *out)
     return SUCCEEDED(ScriptVariant_IntegerValue(v[i], out));
 }
 
-static const char *sab_arg_str(ScriptVariant **v, int i, int n)
+static const char *fab_arg_str(ScriptVariant **v, int i, int n)
 {
     if(i >= n || !v[i] || v[i]->vt != VT_STR)
     {
@@ -101,7 +102,7 @@ static const char *sab_arg_str(ScriptVariant **v, int i, int n)
     return StrCache_Get(v[i]->strVal);
 }
 
-static Varlist *sab_arg_array(ScriptVariant **v, int i, int n)
+static Varlist *fab_arg_array(ScriptVariant **v, int i, int n)
 {
     Varlist *a;
 
@@ -117,7 +118,7 @@ static Varlist *sab_arg_array(ScriptVariant **v, int i, int n)
     return a;
 }
 
-static void sab_array_set_double(Varlist *a, int index, double value)
+static void fab_array_set_double(Varlist *a, int index, double value)
 {
     ScriptVariant tmp;
 
@@ -127,13 +128,13 @@ static void sab_array_set_double(Varlist *a, int index, double value)
     Varlist_SetByIndex(a, index, &tmp);
 }
 
-static void sab_ret_long(ScriptVariant **pretvar, LONG value)
+static void fab_ret_long(ScriptVariant **pretvar, LONG value)
 {
     ScriptVariant_ChangeType(*pretvar, VT_INTEGER);
     (*pretvar)->lVal = value;
 }
 
-static void sab_ret_double(ScriptVariant **pretvar, double value)
+static void fab_ret_double(ScriptVariant **pretvar, double value)
 {
     ScriptVariant_ChangeType(*pretvar, VT_DECIMAL);
     (*pretvar)->dblVal = value;
@@ -141,8 +142,8 @@ static void sab_ret_double(ScriptVariant **pretvar, double value)
 
 /* =============================================================== profiler */
 
-#define SAB_PROF_MAX   4096
-#define SAB_PROF_STACK 256
+#define FAB_PROF_MAX   4096
+#define FAB_PROF_STACK 256
 
 typedef struct
 {
@@ -150,23 +151,23 @@ typedef struct
     unsigned long calls;
     double total;           /* inclusive seconds */
     double self;            /* exclusive seconds */
-} sab_prof_entry;
+} fab_prof_entry;
 
 typedef struct
 {
     int entry;
     double start;
     double child;
-} sab_prof_frame;
+} fab_prof_frame;
 
-int sab_prof_on = 0;
-static sab_prof_entry sab_prof_tab[SAB_PROF_MAX];
-static int sab_prof_count = 0;
-static sab_prof_frame sab_prof_stack[SAB_PROF_STACK];
-static int sab_prof_depth = 0;
-static double sab_prof_t0 = 0;
+int fab_prof_on = 0;
+static fab_prof_entry fab_prof_tab[FAB_PROF_MAX];
+static int fab_prof_count = 0;
+static fab_prof_frame fab_prof_stack[FAB_PROF_STACK];
+static int fab_prof_depth = 0;
+static double fab_prof_t0 = 0;
 
-static double sab_now(void)
+static double fab_now(void)
 {
     struct timespec ts;
 
@@ -175,10 +176,10 @@ static double sab_now(void)
 }
 
 /* Function name -> table entry (open addressing on an FNV-1a hash of the text). */
-#define SAB_PROF_HASH 8192
-static int sab_prof_hash[SAB_PROF_HASH];
+#define FAB_PROF_HASH 8192
+static int fab_prof_hash[FAB_PROF_HASH];
 
-static int sab_prof_find(const char *name)
+static int fab_prof_find(const char *name)
 {
     unsigned h = 2166136261u;
     const unsigned char *p;
@@ -188,36 +189,36 @@ static int sab_prof_find(const char *name)
     {
         h = (h ^ *p) * 16777619u;
     }
-    for(i = 0; i < SAB_PROF_HASH; i++)
+    for(i = 0; i < FAB_PROF_HASH; i++)
     {
-        k = (h + i) & (SAB_PROF_HASH - 1);
-        if(!sab_prof_hash[k])
+        k = (h + i) & (FAB_PROF_HASH - 1);
+        if(!fab_prof_hash[k])
         {
-            if(sab_prof_count >= SAB_PROF_MAX)
+            if(fab_prof_count >= FAB_PROF_MAX)
             {
                 return -1;
             }
-            sab_prof_hash[k] = sab_prof_count + 1;
-            sab_prof_tab[sab_prof_count].name = strdup(name);
-            sab_prof_tab[sab_prof_count].calls = 0;
-            sab_prof_tab[sab_prof_count].total = 0;
-            sab_prof_tab[sab_prof_count].self = 0;
-            return sab_prof_count++;
+            fab_prof_hash[k] = fab_prof_count + 1;
+            fab_prof_tab[fab_prof_count].name = strdup(name);
+            fab_prof_tab[fab_prof_count].calls = 0;
+            fab_prof_tab[fab_prof_count].total = 0;
+            fab_prof_tab[fab_prof_count].self = 0;
+            return fab_prof_count++;
         }
-        if(!strcmp(sab_prof_tab[sab_prof_hash[k] - 1].name, name))
+        if(!strcmp(fab_prof_tab[fab_prof_hash[k] - 1].name, name))
         {
-            return sab_prof_hash[k] - 1;
+            return fab_prof_hash[k] - 1;
         }
     }
     return -1;
 }
 
 /* Call target pointer -> entry (cache in front of the name table). */
-#define SAB_PROF_PTRS 8192
-static const void *sab_prof_ptr_key[SAB_PROF_PTRS];
-static int sab_prof_ptr_val[SAB_PROF_PTRS];
+#define FAB_PROF_PTRS 8192
+static const void *fab_prof_ptr_key[FAB_PROF_PTRS];
+static int fab_prof_ptr_val[FAB_PROF_PTRS];
 
-static int sab_prof_entry_of(Interpreter *pi, Instruction *call)
+static int fab_prof_entry_of(Interpreter *pi, Instruction *call)
 {
     const void *key = call->ptheJumpTarget ? (const void *)call->ptheJumpTarget : (const void *)call->functionRef;
     unsigned h = (unsigned)(((uintptr_t)key >> 3) * 2654435761u);
@@ -225,14 +226,14 @@ static int sab_prof_entry_of(Interpreter *pi, Instruction *call)
     char buf[64];
     const char *name = NULL;
 
-    for(i = 0; i < SAB_PROF_PTRS; i++)
+    for(i = 0; i < FAB_PROF_PTRS; i++)
     {
-        k = (h + i) & (SAB_PROF_PTRS - 1);
-        if(sab_prof_ptr_key[k] == key)
+        k = (h + i) & (FAB_PROF_PTRS - 1);
+        if(fab_prof_ptr_key[k] == key)
         {
-            return sab_prof_ptr_val[k];
+            return fab_prof_ptr_val[k];
         }
-        if(!sab_prof_ptr_key[k])
+        if(!fab_prof_ptr_key[k])
         {
             break;
         }
@@ -266,149 +267,149 @@ static int sab_prof_entry_of(Interpreter *pi, Instruction *call)
         snprintf(buf, sizeof(buf), "native@%p", key);
         name = buf;
     }
-    e = sab_prof_find(name);
-    if(i < SAB_PROF_PTRS)
+    e = fab_prof_find(name);
+    if(i < FAB_PROF_PTRS)
     {
-        sab_prof_ptr_key[k] = key;
-        sab_prof_ptr_val[k] = e;
+        fab_prof_ptr_key[k] = key;
+        fab_prof_ptr_val[k] = e;
     }
     return e;
 }
 
-void sab_prof_enter_call(void *interpreter, void *callp)
+void fab_prof_enter_call(void *interpreter, void *callp)
 {
     Instruction *call = (Instruction *)callp;
-    sab_prof_frame *f;
+    fab_prof_frame *f;
 
-    if(sab_prof_depth >= SAB_PROF_STACK)
+    if(fab_prof_depth >= FAB_PROF_STACK)
     {
-        sab_prof_depth++;
+        fab_prof_depth++;
         return;
     }
-    f = &sab_prof_stack[sab_prof_depth++];
-    f->entry = sab_prof_entry_of((Interpreter *)interpreter, call);
-    f->start = sab_now();
+    f = &fab_prof_stack[fab_prof_depth++];
+    f->entry = fab_prof_entry_of((Interpreter *)interpreter, call);
+    f->start = fab_now();
     f->child = 0;
 }
 
-static void sab_prof_enter(const char *name)
+static void fab_prof_enter(const char *name)
 {
-    sab_prof_frame *f;
+    fab_prof_frame *f;
 
-    if(sab_prof_depth >= SAB_PROF_STACK)
+    if(fab_prof_depth >= FAB_PROF_STACK)
     {
-        sab_prof_depth++;
+        fab_prof_depth++;
         return;
     }
-    f = &sab_prof_stack[sab_prof_depth++];
-    f->entry = sab_prof_find(name ? name : "?");
-    f->start = sab_now();
+    f = &fab_prof_stack[fab_prof_depth++];
+    f->entry = fab_prof_find(name ? name : "?");
+    f->start = fab_now();
     f->child = 0;
 }
 
 /*
  * Script call stack at a runtime error (printed by the interpreter after a
  * native function failed): the profiler's frames, outermost first. Empty
- * unless sab_profile(1) is on.
+ * unless fab_profile(1) is on.
  */
-void sab_prof_print_stack(void)
+void fab_prof_print_stack(void)
 {
-    int i, n = sab_prof_depth < SAB_PROF_STACK ? sab_prof_depth : SAB_PROF_STACK;
+    int i, n = fab_prof_depth < FAB_PROF_STACK ? fab_prof_depth : FAB_PROF_STACK;
 
-    if(!sab_prof_on || n <= 0)
+    if(!fab_prof_on || n <= 0)
     {
         return;
     }
-    printf(" script stack (sab_profile):");
+    printf(" script stack (fab_profile):");
     for(i = 0; i < n; i++)
     {
-        printf(" %s%s", i ? "> " : "", sab_prof_stack[i].entry >= 0 ? sab_prof_tab[sab_prof_stack[i].entry].name : "?");
+        printf(" %s%s", i ? "> " : "", fab_prof_stack[i].entry >= 0 ? fab_prof_tab[fab_prof_stack[i].entry].name : "?");
     }
     printf("\n");
 }
 
-void sab_prof_leave(void)
+void fab_prof_leave(void)
 {
-    sab_prof_frame *f;
+    fab_prof_frame *f;
     double dt;
 
-    if(sab_prof_depth <= 0)
+    if(fab_prof_depth <= 0)
     {
         return;
     }
-    sab_prof_depth--;
-    if(sab_prof_depth >= SAB_PROF_STACK)
+    fab_prof_depth--;
+    if(fab_prof_depth >= FAB_PROF_STACK)
     {
         return;
     }
-    f = &sab_prof_stack[sab_prof_depth];
-    dt = sab_now() - f->start;
+    f = &fab_prof_stack[fab_prof_depth];
+    dt = fab_now() - f->start;
     if(f->entry >= 0)
     {
-        sab_prof_tab[f->entry].calls++;
-        sab_prof_tab[f->entry].total += dt;
-        sab_prof_tab[f->entry].self += dt - f->child;
+        fab_prof_tab[f->entry].calls++;
+        fab_prof_tab[f->entry].total += dt;
+        fab_prof_tab[f->entry].self += dt - f->child;
     }
-    if(sab_prof_depth > 0 && sab_prof_depth - 1 < SAB_PROF_STACK)
+    if(fab_prof_depth > 0 && fab_prof_depth - 1 < FAB_PROF_STACK)
     {
-        sab_prof_stack[sab_prof_depth - 1].child += dt;
+        fab_prof_stack[fab_prof_depth - 1].child += dt;
     }
 }
 
-//sab_profile(on)
-HRESULT sab_profile(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
+//fab_profile(on)
+HRESULT fab_profile(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
 {
     LONG on = 1;
 
-    sab_arg_long(varlist, 0, paramCount, &on);
+    fab_arg_long(varlist, 0, paramCount, &on);
     if(on)
     {
         int i;
 
-        for(i = 0; i < sab_prof_count; i++)
+        for(i = 0; i < fab_prof_count; i++)
         {
-            free((void *)sab_prof_tab[i].name);
+            free((void *)fab_prof_tab[i].name);
         }
-        memset(sab_prof_hash, 0, sizeof(sab_prof_hash));
-        memset(sab_prof_ptr_key, 0, sizeof(sab_prof_ptr_key));
-        sab_prof_count = 0;
-        sab_prof_depth = 0;
-        sab_prof_t0 = sab_now();
+        memset(fab_prof_hash, 0, sizeof(fab_prof_hash));
+        memset(fab_prof_ptr_key, 0, sizeof(fab_prof_ptr_key));
+        fab_prof_count = 0;
+        fab_prof_depth = 0;
+        fab_prof_t0 = fab_now();
     }
-    sab_prof_on = on ? 1 : 0;
-    sab_prof_depth = 0;
+    fab_prof_on = on ? 1 : 0;
+    fab_prof_depth = 0;
     *pretvar = NULL;
     return S_OK;
 }
 
-static int sab_prof_cmp(const void *a, const void *b)
+static int fab_prof_cmp(const void *a, const void *b)
 {
-    double d = ((const sab_prof_entry *)b)->self - ((const sab_prof_entry *)a)->self;
+    double d = ((const fab_prof_entry *)b)->self - ((const fab_prof_entry *)a)->self;
 
     return d > 0 ? 1 : (d < 0 ? -1 : 0);
 }
 
-//sab_profile_dump(n)
-HRESULT sab_profile_dump(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
+//fab_profile_dump(n)
+HRESULT fab_profile_dump(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
 {
     LONG n = 40;
     int i;
-    double wall = sab_now() - sab_prof_t0, all = 0;
-    sab_prof_entry *copy;
+    double wall = fab_now() - fab_prof_t0, all = 0;
+    fab_prof_entry *copy;
 
-    sab_arg_long(varlist, 0, paramCount, &n);
-    copy = malloc(sizeof(*copy) * (sab_prof_count ? sab_prof_count : 1));
-    memcpy(copy, sab_prof_tab, sizeof(*copy) * sab_prof_count);
-    qsort(copy, sab_prof_count, sizeof(*copy), sab_prof_cmp);
-    for(i = 0; i < sab_prof_count; i++)
+    fab_arg_long(varlist, 0, paramCount, &n);
+    copy = malloc(sizeof(*copy) * (fab_prof_count ? fab_prof_count : 1));
+    memcpy(copy, fab_prof_tab, sizeof(*copy) * fab_prof_count);
+    qsort(copy, fab_prof_count, sizeof(*copy), fab_prof_cmp);
+    for(i = 0; i < fab_prof_count; i++)
     {
         all += copy[i].self;
     }
-    printf("SAB profile: %.3f s wall, %.3f s in profiled calls, %d functions\n", wall, all, sab_prof_count);
-    printf("SAB profile: %10s %10s %10s %10s  %s\n", "self ms", "total ms", "calls", "us/call", "function");
-    for(i = 0; i < sab_prof_count && i < n; i++)
+    printf("FAB profile: %.3f s wall, %.3f s in profiled calls, %d functions\n", wall, all, fab_prof_count);
+    printf("FAB profile: %10s %10s %10s %10s  %s\n", "self ms", "total ms", "calls", "us/call", "function");
+    for(i = 0; i < fab_prof_count && i < n; i++)
     {
-        printf("SAB profile: %10.2f %10.2f %10lu %10.2f  %s\n", copy[i].self * 1000.0, copy[i].total * 1000.0,
+        printf("FAB profile: %10.2f %10.2f %10lu %10.2f  %s\n", copy[i].self * 1000.0, copy[i].total * 1000.0,
                copy[i].calls, copy[i].calls ? copy[i].total * 1e6 / copy[i].calls : 0.0, copy[i].name);
     }
     free(copy);
@@ -436,14 +437,14 @@ HRESULT sab_profile_dump(ScriptVariant **varlist, ScriptVariant **pretvar, int p
 typedef struct
 {
     float z0, z1, y0, y1;
-} sab_nav_iv;
+} fab_nav_iv;
 
 typedef struct
 {
     char name[128];
     int box, on;
     float cx, cz, a, b, c, s, ylo, yhi;
-} sab_nav_patch_t;
+} fab_nav_patch_t;
 
 typedef struct
 {
@@ -451,16 +452,16 @@ typedef struct
     float x0, z0, cell;
     int ncols;
     int *first;             /* first interval of column i, ncols + 1 entries */
-    sab_nav_iv *iv;
+    fab_nav_iv *iv;
     int niv;
-    sab_nav_patch_t *patch;
+    fab_nav_patch_t *patch;
     int npatch;
-} sab_nav_map;
+} fab_nav_map;
 
-#define SAB_NAV_MAX 16
-static sab_nav_map *sab_navs[SAB_NAV_MAX + 1];
+#define FAB_NAV_MAX 16
+static fab_nav_map *fab_navs[FAB_NAV_MAX + 1];
 
-static void sab_nav_free_map(sab_nav_map *m)
+static void fab_nav_free_map(fab_nav_map *m)
 {
     if(!m)
     {
@@ -473,7 +474,7 @@ static void sab_nav_free_map(sab_nav_map *m)
 }
 
 /* Reads a whole pak file into memory (NUL terminated). */
-static char *sab_read_file(const char *path, size_t *len)
+static char *fab_read_file(const char *path, size_t *len)
 {
     int h = openpackfile(path, packfile);
     int size;
@@ -506,17 +507,17 @@ static char *sab_read_file(const char *path, size_t *len)
     return buf;
 }
 
-static sab_nav_map *sab_nav_parse(const char *path)
+static fab_nav_map *fab_nav_parse(const char *path)
 {
     size_t len;
-    char *buf = sab_read_file(path, &len), *line, *next, *tok, *save;
-    sab_nav_map *m;
+    char *buf = fab_read_file(path, &len), *line, *next, *tok, *save;
+    fab_nav_map *m;
     int pass, col, n, k, cap_iv = 0, cap_p = 0, last = -1;
     int *count = NULL;
 
     if(!buf)
     {
-        printf("sab_nav_load: cannot open %s\n", path);
+        printf("fab_nav_load: cannot open %s\n", path);
         return NULL;
     }
     m = calloc(1, sizeof(*m));
@@ -571,7 +572,7 @@ static sab_nav_map *sab_nav_parse(const char *path)
                 }
                 for(k = 0; k < n; k++)
                 {
-                    sab_nav_iv *v = &m->iv[m->first[col] + k];
+                    fab_nav_iv *v = &m->iv[m->first[col] + k];
 
                     v->z0 = atof(strtok_r(NULL, " \t", &save));
                     v->z1 = atof(strtok_r(NULL, " \t", &save));
@@ -587,7 +588,7 @@ static sab_nav_map *sab_nav_parse(const char *path)
                     continue;
                 }
                 {
-                    sab_nav_patch_t *p = &m->patch[m->npatch++];
+                    fab_nav_patch_t *p = &m->patch[m->npatch++];
 
                     strncpy(p->name, strtok_r(NULL, " \t", &save), sizeof(p->name) - 1);
                     p->box = !strcmp(strtok_r(NULL, " \t", &save), "box");
@@ -615,8 +616,8 @@ static sab_nav_map *sab_nav_parse(const char *path)
             {
                 m->first[col + 1] = m->first[col] + count[col];
             }
-            m->iv = calloc(m->niv ? m->niv : 1, sizeof(sab_nav_iv));
-            m->patch = calloc(m->npatch ? m->npatch : 1, sizeof(sab_nav_patch_t));
+            m->iv = calloc(m->niv ? m->niv : 1, sizeof(fab_nav_iv));
+            m->patch = calloc(m->npatch ? m->npatch : 1, sizeof(fab_nav_patch_t));
         }
     }
     (void)cap_iv;
@@ -626,32 +627,32 @@ static sab_nav_map *sab_nav_parse(const char *path)
     free(buf);
     if(!m->first)
     {
-        sab_nav_free_map(m);
-        printf("sab_nav_load: no grid in %s\n", path);
+        fab_nav_free_map(m);
+        printf("fab_nav_load: no grid in %s\n", path);
         return NULL;
     }
-    printf("sab_nav_load: %s: %d columns, %d intervals, %d patches\n", path, m->ncols, m->niv, m->npatch);
+    printf("fab_nav_load: %s: %d columns, %d intervals, %d patches\n", path, m->ncols, m->niv, m->npatch);
     return m;
 }
 
-static sab_nav_map *sab_nav_get(ScriptVariant **v, int n)
+static fab_nav_map *fab_nav_get(ScriptVariant **v, int n)
 {
     LONG h;
 
-    if(!sab_arg_long(v, 0, n, &h) || h < 1 || h > SAB_NAV_MAX)
+    if(!fab_arg_long(v, 0, n, &h) || h < 1 || h > FAB_NAV_MAX)
     {
         return NULL;
     }
-    return sab_navs[h];
+    return fab_navs[h];
 }
 
-static int sab_nav_patched(const sab_nav_map *m, float x, float y, float z)
+static int fab_nav_patched(const fab_nav_map *m, float x, float y, float z)
 {
     int i;
 
     for(i = 0; i < m->npatch; i++)
     {
-        const sab_nav_patch_t *p = &m->patch[i];
+        const fab_nav_patch_t *p = &m->patch[i];
         float dx, dz;
 
         if(!p->on || y < p->ylo || y > p->yhi)
@@ -677,7 +678,7 @@ static int sab_nav_patched(const sab_nav_map *m, float x, float y, float z)
     return 0;
 }
 
-static float sab_nav_iv_y(const sab_nav_iv *v, float z)
+static float fab_nav_iv_y(const fab_nav_iv *v, float z)
 {
     if(v->z1 - v->z0 < 0.001f)
     {
@@ -694,7 +695,7 @@ static float sab_nav_iv_y(const sab_nav_iv *v, float z)
     return v->y0 + (v->y1 - v->y0) * (z - v->z0) / (v->z1 - v->z0);
 }
 
-static int sab_nav_col(const sab_nav_map *m, float x)
+static int fab_nav_col(const fab_nav_map *m, float x)
 {
     return (int)floorf((x - m->x0) / m->cell);
 }
@@ -704,7 +705,7 @@ static int sab_nav_col(const sab_nav_map *m, float x)
  * (a slope is followed in plan, another floor is far). Patched points are
  * skipped by stepping out of the patch along z.
  */
-static int sab_nav_col_nearest(const sab_nav_map *m, int c, float y, float z, float climb,
+static int fab_nav_col_nearest(const fab_nav_map *m, int c, float y, float z, float climb,
                                float *bd, float *bz, float *by)
 {
     int k, found = 0;
@@ -717,7 +718,7 @@ static int sab_nav_col_nearest(const sab_nav_map *m, int c, float y, float z, fl
     x = m->x0 + (c + 0.5f) * m->cell;
     for(k = m->first[c]; k < m->first[c + 1]; k++)
     {
-        const sab_nav_iv *v = &m->iv[k];
+        const fab_nav_iv *v = &m->iv[k];
         float z0 = v->z0 - h, z1 = v->z1 + h, pz = z, py, e, d;
 
         if(pz < z0)
@@ -728,7 +729,7 @@ static int sab_nav_col_nearest(const sab_nav_map *m, int c, float y, float z, fl
         {
             pz = z1;
         }
-        if(m->npatch && sab_nav_patched(m, x, sab_nav_iv_y(v, pz), pz))
+        if(m->npatch && fab_nav_patched(m, x, fab_nav_iv_y(v, pz), pz))
         {
             float a = pz, b = pz;
             int ok = 0;
@@ -737,13 +738,13 @@ static int sab_nav_col_nearest(const sab_nav_map *m, int c, float y, float z, fl
             {
                 a -= m->cell;
                 b += m->cell;
-                if(a >= z0 && !sab_nav_patched(m, x, sab_nav_iv_y(v, a), a))
+                if(a >= z0 && !fab_nav_patched(m, x, fab_nav_iv_y(v, a), a))
                 {
                     pz = a;
                     ok = 1;
                     break;
                 }
-                if(b <= z1 && !sab_nav_patched(m, x, sab_nav_iv_y(v, b), b))
+                if(b <= z1 && !fab_nav_patched(m, x, fab_nav_iv_y(v, b), b))
                 {
                     pz = b;
                     ok = 1;
@@ -755,7 +756,7 @@ static int sab_nav_col_nearest(const sab_nav_map *m, int c, float y, float z, fl
                 continue;
             }
         }
-        py = sab_nav_iv_y(v, pz);
+        py = fab_nav_iv_y(v, pz);
         e = fabsf(py - y) - climb;
         if(e < 0)
         {
@@ -773,10 +774,10 @@ static int sab_nav_col_nearest(const sab_nav_map *m, int c, float y, float z, fl
     return found;
 }
 
-static int sab_nav_sample_pt(const sab_nav_map *m, float x, float y, float z, float maxd, float climb,
+static int fab_nav_sample_pt(const fab_nav_map *m, float x, float y, float z, float maxd, float climb,
                              float *ox, float *oy, float *oz)
 {
-    int c = sab_nav_col(m, x), k, side, kmax = (int)floorf(maxd / m->cell) + 1, found = 0;
+    int c = fab_nav_col(m, x), k, side, kmax = (int)floorf(maxd / m->cell) + 1, found = 0;
     float best = maxd * maxd, d, pz, py, cx, dx;
 
     for(k = 0; k <= kmax; k++)
@@ -792,7 +793,7 @@ static int sab_nav_sample_pt(const sab_nav_map *m, float x, float y, float z, fl
             {
                 continue;
             }
-            if(!sab_nav_col_nearest(m, c + k * side, y, z, climb, &d, &pz, &py))
+            if(!fab_nav_col_nearest(m, c + k * side, y, z, climb, &d, &pz, &py))
             {
                 continue;
             }
@@ -811,9 +812,9 @@ static int sab_nav_sample_pt(const sab_nav_map *m, float x, float y, float z, fl
     return found;
 }
 
-static int sab_nav_floor_at(const sab_nav_map *m, float x, float y, float z, float *out)
+static int fab_nav_floor_at(const fab_nav_map *m, float x, float y, float z, float *out)
 {
-    int c = sab_nav_col(m, x), k, found = 0;
+    int c = fab_nav_col(m, x), k, found = 0;
     float h = m->cell * 0.5f, best = -1e9f;
 
     if(c < 0 || c >= m->ncols)
@@ -822,14 +823,14 @@ static int sab_nav_floor_at(const sab_nav_map *m, float x, float y, float z, flo
     }
     for(k = m->first[c]; k < m->first[c + 1]; k++)
     {
-        const sab_nav_iv *v = &m->iv[k];
+        const fab_nav_iv *v = &m->iv[k];
         float fy;
 
         if(z < v->z0 - h || z > v->z1 + h)
         {
             continue;
         }
-        fy = sab_nav_iv_y(v, z);
+        fy = fab_nav_iv_y(v, z);
         if(fy <= y + 1.0f && fy > best)
         {
             best = fy;
@@ -843,9 +844,9 @@ static int sab_nav_floor_at(const sab_nav_map *m, float x, float y, float z, flo
     return found;
 }
 
-static int sab_nav_on(const sab_nav_map *m, float x, float y, float z)
+static int fab_nav_on(const fab_nav_map *m, float x, float y, float z)
 {
-    int c = sab_nav_col(m, x), k;
+    int c = fab_nav_col(m, x), k;
     float h = m->cell * 0.5f;
 
     if(c < 0 || c >= m->ncols)
@@ -854,15 +855,15 @@ static int sab_nav_on(const sab_nav_map *m, float x, float y, float z)
     }
     for(k = m->first[c]; k < m->first[c + 1]; k++)
     {
-        const sab_nav_iv *v = &m->iv[k];
+        const fab_nav_iv *v = &m->iv[k];
         float fy;
 
         if(z < v->z0 - h || z > v->z1 + h)
         {
             continue;
         }
-        fy = sab_nav_iv_y(v, z);
-        if(fabsf(fy - y) <= 1.0f && !(m->npatch && sab_nav_patched(m, x, fy, z)))
+        fy = fab_nav_iv_y(v, z);
+        if(fabsf(fy - y) <= 1.0f && !(m->npatch && fab_nav_patched(m, x, fy, z)))
         {
             return 1;
         }
@@ -870,27 +871,27 @@ static int sab_nav_on(const sab_nav_map *m, float x, float y, float z)
     return 0;
 }
 
-//sab_nav_load(path)
-HRESULT sab_nav_load(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
+//fab_nav_load(path)
+HRESULT fab_nav_load(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
 {
-    const char *path = sab_arg_str(varlist, 0, paramCount);
+    const char *path = fab_arg_str(varlist, 0, paramCount);
     int i, slot = 0;
-    sab_nav_map *m;
+    fab_nav_map *m;
 
     if(!path)
     {
-        printf("Function requires a path: sab_nav_load(path)\n");
+        printf("Function requires a path: fab_nav_load(path)\n");
         *pretvar = NULL;
         return E_FAIL;
     }
-    for(i = 1; i <= SAB_NAV_MAX; i++)
+    for(i = 1; i <= FAB_NAV_MAX; i++)
     {
-        if(sab_navs[i] && !strcmp(sab_navs[i]->path, path))
+        if(fab_navs[i] && !strcmp(fab_navs[i]->path, path))
         {
-            sab_ret_long(pretvar, i);
+            fab_ret_long(pretvar, i);
             return S_OK;
         }
-        if(!sab_navs[i] && !slot)
+        if(!fab_navs[i] && !slot)
         {
             slot = i;
         }
@@ -899,90 +900,90 @@ HRESULT sab_nav_load(ScriptVariant **varlist, ScriptVariant **pretvar, int param
     {
         /* reuse the oldest slot */
         slot = 1;
-        sab_nav_free_map(sab_navs[1]);
-        sab_navs[1] = NULL;
+        fab_nav_free_map(fab_navs[1]);
+        fab_navs[1] = NULL;
     }
-    m = sab_nav_parse(path);
-    sab_navs[slot] = m;
-    sab_ret_long(pretvar, m ? slot : 0);
+    m = fab_nav_parse(path);
+    fab_navs[slot] = m;
+    fab_ret_long(pretvar, m ? slot : 0);
     return S_OK;
 }
 
-//sab_nav_free(h)
-HRESULT sab_nav_free(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
+//fab_nav_free(h)
+HRESULT fab_nav_free(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
 {
     LONG h;
 
     *pretvar = NULL;
-    if(sab_arg_long(varlist, 0, paramCount, &h) && h >= 1 && h <= SAB_NAV_MAX)
+    if(fab_arg_long(varlist, 0, paramCount, &h) && h >= 1 && h <= FAB_NAV_MAX)
     {
-        sab_nav_free_map(sab_navs[h]);
-        sab_navs[h] = NULL;
+        fab_nav_free_map(fab_navs[h]);
+        fab_navs[h] = NULL;
     }
     return S_OK;
 }
 
-//sab_nav_sample(h, x, y, z, maxd, climb, out)
-HRESULT sab_nav_sample(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
+//fab_nav_sample(h, x, y, z, maxd, climb, out)
+HRESULT fab_nav_sample(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
 {
-    sab_nav_map *m = sab_nav_get(varlist, paramCount);
+    fab_nav_map *m = fab_nav_get(varlist, paramCount);
     DOUBLE x, y, z, d, climb;
-    Varlist *out = sab_arg_array(varlist, 6, paramCount);
+    Varlist *out = fab_arg_array(varlist, 6, paramCount);
     float ox = 0, oy = 0, oz = 0;
 
-    if(!m || !out || !sab_arg_double(varlist, 1, paramCount, &x) || !sab_arg_double(varlist, 2, paramCount, &y)
-       || !sab_arg_double(varlist, 3, paramCount, &z) || !sab_arg_double(varlist, 4, paramCount, &d)
-       || !sab_arg_double(varlist, 5, paramCount, &climb))
+    if(!m || !out || !fab_arg_double(varlist, 1, paramCount, &x) || !fab_arg_double(varlist, 2, paramCount, &y)
+       || !fab_arg_double(varlist, 3, paramCount, &z) || !fab_arg_double(varlist, 4, paramCount, &d)
+       || !fab_arg_double(varlist, 5, paramCount, &climb))
     {
-        printf("Function requires: sab_nav_sample(handle, x, y, z, maxdist, climb, out_array)\n");
+        printf("Function requires: fab_nav_sample(handle, x, y, z, maxdist, climb, out_array)\n");
         *pretvar = NULL;
         return E_FAIL;
     }
-    if(!sab_nav_sample_pt(m, x, y, z, d, climb, &ox, &oy, &oz))
+    if(!fab_nav_sample_pt(m, x, y, z, d, climb, &ox, &oy, &oz))
     {
-        sab_ret_long(pretvar, 0);
+        fab_ret_long(pretvar, 0);
         return S_OK;
     }
-    sab_array_set_double(out, 0, ox);
-    sab_array_set_double(out, 1, oy);
-    sab_array_set_double(out, 2, oz);
-    sab_ret_long(pretvar, 1);
+    fab_array_set_double(out, 0, ox);
+    fab_array_set_double(out, 1, oy);
+    fab_array_set_double(out, 2, oz);
+    fab_ret_long(pretvar, 1);
     return S_OK;
 }
 
-//sab_nav_floor(h, x, y, z)
-HRESULT sab_nav_floor(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
+//fab_nav_floor(h, x, y, z)
+HRESULT fab_nav_floor(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
 {
-    sab_nav_map *m = sab_nav_get(varlist, paramCount);
+    fab_nav_map *m = fab_nav_get(varlist, paramCount);
     DOUBLE x, y, z;
     float f;
 
-    if(!m || !sab_arg_double(varlist, 1, paramCount, &x) || !sab_arg_double(varlist, 2, paramCount, &y)
-       || !sab_arg_double(varlist, 3, paramCount, &z))
+    if(!m || !fab_arg_double(varlist, 1, paramCount, &x) || !fab_arg_double(varlist, 2, paramCount, &y)
+       || !fab_arg_double(varlist, 3, paramCount, &z))
     {
-        printf("Function requires: sab_nav_floor(handle, x, y, z)\n");
+        printf("Function requires: fab_nav_floor(handle, x, y, z)\n");
         *pretvar = NULL;
         return E_FAIL;
     }
-    sab_ret_double(pretvar, sab_nav_floor_at(m, x, y, z, &f) ? f : y);
+    fab_ret_double(pretvar, fab_nav_floor_at(m, x, y, z, &f) ? f : y);
     return S_OK;
 }
 
-//sab_nav_raycast(h, ax, az, bx, bz, y, step, out)
-HRESULT sab_nav_raycast(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
+//fab_nav_raycast(h, ax, az, bx, bz, y, step, out)
+HRESULT fab_nav_raycast(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
 {
-    sab_nav_map *m = sab_nav_get(varlist, paramCount);
+    fab_nav_map *m = fab_nav_get(varlist, paramCount);
     DOUBLE ax, az, bx, bz, y, step;
-    Varlist *out = sab_arg_array(varlist, 7, paramCount);
+    Varlist *out = fab_arg_array(varlist, 7, paramCount);
     double len, t, x, z, lx, lz;
     float f;
     int i, n, blocked = 0;
 
-    if(!m || !out || !sab_arg_double(varlist, 1, paramCount, &ax) || !sab_arg_double(varlist, 2, paramCount, &az)
-       || !sab_arg_double(varlist, 3, paramCount, &bx) || !sab_arg_double(varlist, 4, paramCount, &bz)
-       || !sab_arg_double(varlist, 5, paramCount, &y) || !sab_arg_double(varlist, 6, paramCount, &step) || step <= 0)
+    if(!m || !out || !fab_arg_double(varlist, 1, paramCount, &ax) || !fab_arg_double(varlist, 2, paramCount, &az)
+       || !fab_arg_double(varlist, 3, paramCount, &bx) || !fab_arg_double(varlist, 4, paramCount, &bz)
+       || !fab_arg_double(varlist, 5, paramCount, &y) || !fab_arg_double(varlist, 6, paramCount, &step) || step <= 0)
     {
-        printf("Function requires: sab_nav_raycast(handle, ax, az, bx, bz, y, step, out_array)\n");
+        printf("Function requires: fab_nav_raycast(handle, ax, az, bx, bz, y, step, out_array)\n");
         *pretvar = NULL;
         return E_FAIL;
     }
@@ -999,11 +1000,11 @@ HRESULT sab_nav_raycast(ScriptVariant **varlist, ScriptVariant **pretvar, int pa
         }
         x = ax + (bx - ax) * t;
         z = az + (bz - az) * t;
-        if(!sab_nav_floor_at(m, x, y, z, &f))
+        if(!fab_nav_floor_at(m, x, y, z, &f))
         {
             f = y;
         }
-        if(!sab_nav_on(m, x, f, z))
+        if(!fab_nav_on(m, x, f, z))
         {
             blocked = 1;
             break;
@@ -1012,15 +1013,15 @@ HRESULT sab_nav_raycast(ScriptVariant **varlist, ScriptVariant **pretvar, int pa
         lz = z;
         y = f;
     }
-    sab_array_set_double(out, 0, blocked ? lx : bx);
-    sab_array_set_double(out, 1, blocked ? lz : bz);
-    sab_ret_long(pretvar, blocked);
+    fab_array_set_double(out, 0, blocked ? lx : bx);
+    fab_array_set_double(out, 1, blocked ? lz : bz);
+    fab_ret_long(pretvar, blocked);
     return S_OK;
 }
 
 
-/* the segment a -> b on the walk map at about height y (sab_nav_raycast's test) */
-static int sab_nav_clear(const sab_nav_map *m, double ax, double az, double bx, double bz, float y)
+/* the segment a -> b on the walk map at about height y (fab_nav_raycast's test) */
+static int fab_nav_clear(const fab_nav_map *m, double ax, double az, double bx, double bz, float y)
 {
     double len = sqrt((bx - ax) * (bx - ax) + (bz - az) * (bz - az)), step = m->cell * 0.5, t;
     int i, n = (int)floor(len / step) + 1;
@@ -1037,11 +1038,11 @@ static int sab_nav_clear(const sab_nav_map *m, double ax, double az, double bx, 
         }
         x = ax + (bx - ax) * t;
         z = az + (bz - az) * t;
-        if(!sab_nav_floor_at(m, x, y, z, &f))
+        if(!fab_nav_floor_at(m, x, y, z, &f))
         {
             f = y;
         }
-        if(!sab_nav_on(m, x, f, z))
+        if(!fab_nav_on(m, x, f, z))
         {
             return 0;
         }
@@ -1050,56 +1051,56 @@ static int sab_nav_clear(const sab_nav_map *m, double ax, double az, double bx, 
     return 1;
 }
 
-#define SAB_NP_MARGIN 20.0
+#define FAB_NP_MARGIN 20.0
 
-static int sab_nav_path_search(const sab_nav_map *m, double ax, double az, double bx, double bz, float y,
+static int fab_nav_path_search(const fab_nav_map *m, double ax, double az, double bx, double bz, float y,
                                float *ox, float *oz);
 
-//sab_nav_path(h, ax, az, bx, bz, y, out): Utils.GetFirstPathNode - the first
+//fab_nav_path(h, ax, az, bx, bz, y, out): Utils.GetFirstPathNode - the first
 //corner of a shortest walkable path from a to b (A* on the map's cells, 8
-//neighbours, within SAB_NP_MARGIN units around both, then the farthest path
+//neighbours, within FAB_NP_MARGIN units around both, then the farthest path
 //cell seen straight from a; a point off the map first goes back to its
 //nearest point); out[0..1]; returns 1 when found (b itself when the way is
 //clear), 0 when no path (out = b). The answer is kept while a and b stay in
 //their cells.
-HRESULT sab_nav_path(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
+HRESULT fab_nav_path(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
 {
-    sab_nav_map *m = sab_nav_get(varlist, paramCount);
+    fab_nav_map *m = fab_nav_get(varlist, paramCount);
     DOUBLE ax, az, bx, bz, y;
-    Varlist *out = sab_arg_array(varlist, 6, paramCount);
+    Varlist *out = fab_arg_array(varlist, 6, paramCount);
     float cell;
     int res;
 
-    if(!m || !out || !sab_arg_double(varlist, 1, paramCount, &ax) || !sab_arg_double(varlist, 2, paramCount, &az)
-       || !sab_arg_double(varlist, 3, paramCount, &bx) || !sab_arg_double(varlist, 4, paramCount, &bz)
-       || !sab_arg_double(varlist, 5, paramCount, &y))
+    if(!m || !out || !fab_arg_double(varlist, 1, paramCount, &ax) || !fab_arg_double(varlist, 2, paramCount, &az)
+       || !fab_arg_double(varlist, 3, paramCount, &bx) || !fab_arg_double(varlist, 4, paramCount, &bz)
+       || !fab_arg_double(varlist, 5, paramCount, &y))
     {
-        printf("Function requires: sab_nav_path(handle, ax, az, bx, bz, y, out_array)\n");
+        printf("Function requires: fab_nav_path(handle, ax, az, bx, bz, y, out_array)\n");
         *pretvar = NULL;
         return E_FAIL;
     }
-    sab_array_set_double(out, 0, bx);
-    sab_array_set_double(out, 1, bz);
-    if(sab_nav_clear(m, ax, az, bx, bz, (float)y))
+    fab_array_set_double(out, 0, bx);
+    fab_array_set_double(out, 1, bz);
+    if(fab_nav_clear(m, ax, az, bx, bz, (float)y))
     {
-        sab_ret_long(pretvar, 1);
+        fab_ret_long(pretvar, 1);
         return S_OK;
     }
     {
         /* a off the map (pushed there): first back to its nearest point */
         float f, ox, oy, oz;
 
-        if(!sab_nav_floor_at(m, (float)ax, (float)y, (float)az, &f))
+        if(!fab_nav_floor_at(m, (float)ax, (float)y, (float)az, &f))
         {
             f = (float)y;
         }
-        if(!sab_nav_on(m, (float)ax, f, (float)az))
+        if(!fab_nav_on(m, (float)ax, f, (float)az))
         {
-            if(sab_nav_sample_pt(m, (float)ax, (float)y, (float)az, 3.0f, 0.5f, &ox, &oy, &oz))
+            if(fab_nav_sample_pt(m, (float)ax, (float)y, (float)az, 3.0f, 0.5f, &ox, &oy, &oz))
             {
-                sab_array_set_double(out, 0, ox);
-                sab_array_set_double(out, 1, oz);
-                sab_ret_long(pretvar, 1);
+                fab_array_set_double(out, 0, ox);
+                fab_array_set_double(out, 1, oz);
+                fab_ret_long(pretvar, 1);
                 return S_OK;
             }
         }
@@ -1107,32 +1108,32 @@ HRESULT sab_nav_path(ScriptVariant **varlist, ScriptVariant **pretvar, int param
     cell = m->cell;
     {
         /* the last answer while a and b stay in their cells */
-        static const sab_nav_map *lm = NULL;
+        static const fab_nav_map *lm = NULL;
         static int la = -1, lb = -1, lr = 0;
         static float lx = 0, lz = 0;
         int ca = (int)floor(ax / cell) * 65536 + (int)floor(az / cell), cb = (int)floor(bx / cell) * 65536 + (int)floor(bz / cell);
 
         if(lm == m && la == ca && lb == cb)
         {
-            sab_array_set_double(out, 0, lx);
-            sab_array_set_double(out, 1, lz);
-            sab_ret_long(pretvar, lr);
+            fab_array_set_double(out, 0, lx);
+            fab_array_set_double(out, 1, lz);
+            fab_ret_long(pretvar, lr);
             return S_OK;
         }
         lm = m;
         la = ca;
         lb = cb;
-        res = sab_nav_path_search(m, ax, az, bx, bz, (float)y, &lx, &lz);
+        res = fab_nav_path_search(m, ax, az, bx, bz, (float)y, &lx, &lz);
         lr = res;
-        sab_array_set_double(out, 0, lx);
-        sab_array_set_double(out, 1, lz);
-        sab_ret_long(pretvar, res);
+        fab_array_set_double(out, 0, lx);
+        fab_array_set_double(out, 1, lz);
+        fab_ret_long(pretvar, res);
         return S_OK;
     }
 }
 
-/* A* of sab_nav_path: 1 and the first corner in (*ox, *oz), or 0 (b) */
-static int sab_nav_path_search(const sab_nav_map *m, double ax, double az, double bx, double bz, float y,
+/* A* of fab_nav_path: 1 and the first corner in (*ox, *oz), or 0 (b) */
+static int fab_nav_path_search(const fab_nav_map *m, double ax, double az, double bx, double bz, float y,
                                float *ox, float *oz)
 {
     float cell = m->cell, x0, z0, *g = NULL, *fl = NULL, *hf = NULL;
@@ -1141,10 +1142,10 @@ static int sab_nav_path_search(const sab_nav_map *m, double ax, double az, doubl
 
     *ox = (float)bx;
     *oz = (float)bz;
-    x0 = (float)((ax < bx ? ax : bx) - SAB_NP_MARGIN);
-    z0 = (float)((az < bz ? az : bz) - SAB_NP_MARGIN);
-    nx = (int)(((ax > bx ? ax : bx) + SAB_NP_MARGIN - x0) / cell) + 1;
-    nz = (int)(((az > bz ? az : bz) + SAB_NP_MARGIN - z0) / cell) + 1;
+    x0 = (float)((ax < bx ? ax : bx) - FAB_NP_MARGIN);
+    z0 = (float)((az < bz ? az : bz) - FAB_NP_MARGIN);
+    nx = (int)(((ax > bx ? ax : bx) + FAB_NP_MARGIN - x0) / cell) + 1;
+    nz = (int)(((az > bz ? az : bz) + FAB_NP_MARGIN - z0) / cell) + 1;
     if(nx < 2 || nz < 2 || (long)nx * nz > 2000000)
     {
         return 0;
@@ -1161,16 +1162,16 @@ static int sab_nav_path_search(const sab_nav_map *m, double ax, double az, doubl
     {
         goto done;
     }
-#define SAB_NP_X(k) (x0 + ((k) % nx + 0.5f) * cell)
-#define SAB_NP_Z(k) (z0 + ((k) / nx + 0.5f) * cell)
-#define SAB_NP_H(k) (sqrtf((SAB_NP_X(k) - (float)bx) * (SAB_NP_X(k) - (float)bx) + (SAB_NP_Z(k) - (float)bz) * (SAB_NP_Z(k) - (float)bz)))
+#define FAB_NP_X(k) (x0 + ((k) % nx + 0.5f) * cell)
+#define FAB_NP_Z(k) (z0 + ((k) / nx + 0.5f) * cell)
+#define FAB_NP_H(k) (sqrtf((FAB_NP_X(k) - (float)bx) * (FAB_NP_X(k) - (float)bx) + (FAB_NP_Z(k) - (float)bz) * (FAB_NP_Z(k) - (float)bz)))
     sa = (int)((az - z0) / cell) * nx + (int)((ax - x0) / cell);
     sb = (int)((bz - z0) / cell) * nx + (int)((bx - x0) / cell);
     g[sa] = 0;
     fl[sa] = y;
     par[sa] = -1;
     st[sa] = 1;
-    hf[sa] = SAB_NP_H(sa);
+    hf[sa] = FAB_NP_H(sa);
     heap[hn++] = sa;
     while(hn > 0)
     {
@@ -1228,13 +1229,13 @@ static int sab_nav_path_search(const sab_nav_map *m, double ax, double az, doubl
                 {
                     continue;
                 }
-                px = SAB_NP_X(nb);
-                pz = SAB_NP_Z(nb);
-                if(!sab_nav_floor_at(m, px, fl[cur], pz, &f))
+                px = FAB_NP_X(nb);
+                pz = FAB_NP_Z(nb);
+                if(!fab_nav_floor_at(m, px, fl[cur], pz, &f))
                 {
                     f = fl[cur];
                 }
-                if(nb != sb && !sab_nav_on(m, px, f, pz))
+                if(nb != sb && !fab_nav_on(m, px, f, pz))
                 {
                     st[nb] = 3;
                     continue;
@@ -1248,7 +1249,7 @@ static int sab_nav_path_search(const sab_nav_map *m, double ax, double az, doubl
                 fl[nb] = f;
                 par[nb] = cur;
                 st[nb] = 1;
-                hf[nb] = ng + SAB_NP_H(nb);
+                hf[nb] = ng + FAB_NP_H(nb);
                 if(hn < hcap)
                 {
                     /* push (a cell may be in the heap twice: the old entry is
@@ -1275,7 +1276,7 @@ static int sab_nav_path_search(const sab_nav_map *m, double ax, double az, doubl
 
         while(k >= 0 && k != sa)
         {
-            if(sab_nav_clear(m, ax, az, SAB_NP_X(k), SAB_NP_Z(k), y))
+            if(fab_nav_clear(m, ax, az, FAB_NP_X(k), FAB_NP_Z(k), y))
             {
                 best = k;
                 break;
@@ -1284,8 +1285,8 @@ static int sab_nav_path_search(const sab_nav_map *m, double ax, double az, doubl
         }
         if(best != sb)
         {
-            *ox = SAB_NP_X(best);
-            *oz = SAB_NP_Z(best);
+            *ox = FAB_NP_X(best);
+            *oz = FAB_NP_Z(best);
         }
         else if(k != sb)
         {
@@ -1296,14 +1297,14 @@ static int sab_nav_path_search(const sab_nav_map *m, double ax, double az, doubl
             {
                 f1 = par[k];
             }
-            *ox = SAB_NP_X(f1);
-            *oz = SAB_NP_Z(f1);
+            *ox = FAB_NP_X(f1);
+            *oz = FAB_NP_Z(f1);
         }
         res = 1;
     }
-#undef SAB_NP_X
-#undef SAB_NP_Z
-#undef SAB_NP_H
+#undef FAB_NP_X
+#undef FAB_NP_Z
+#undef FAB_NP_H
 done:
     free(g);
     free(fl);
@@ -1314,17 +1315,17 @@ done:
     return res;
 }
 
-//sab_nav_patch(h, name, on)
-HRESULT sab_nav_patch(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
+//fab_nav_patch(h, name, on)
+HRESULT fab_nav_patch(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
 {
-    sab_nav_map *m = sab_nav_get(varlist, paramCount);
-    const char *name = sab_arg_str(varlist, 1, paramCount);
+    fab_nav_map *m = fab_nav_get(varlist, paramCount);
+    const char *name = fab_arg_str(varlist, 1, paramCount);
     LONG on;
     int i, found = 0;
 
-    if(!m || !name || !sab_arg_long(varlist, 2, paramCount, &on))
+    if(!m || !name || !fab_arg_long(varlist, 2, paramCount, &on))
     {
-        printf("Function requires: sab_nav_patch(handle, name, on)\n");
+        printf("Function requires: fab_nav_patch(handle, name, on)\n");
         *pretvar = NULL;
         return E_FAIL;
     }
@@ -1339,40 +1340,40 @@ HRESULT sab_nav_patch(ScriptVariant **varlist, ScriptVariant **pretvar, int para
             found = 1;
         }
     }
-    sab_ret_long(pretvar, found);
+    fab_ret_long(pretvar, found);
     return S_OK;
 }
 
 /* ================================================================= camera */
 
-static int sab_cam_on = 0;
-static float sab_cam_x = 0, sab_cam_y = 0;
+static int fab_cam_on = 0;
+static float fab_cam_x = 0, fab_cam_y = 0;
 
-//sab_camera(on, x, y)
-HRESULT sab_camera(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
+//fab_camera(on, x, y)
+HRESULT fab_camera(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
 {
     LONG on = 0;
     DOUBLE x = 0, y = 0;
 
-    sab_arg_long(varlist, 0, paramCount, &on);
-    sab_arg_double(varlist, 1, paramCount, &x);
-    sab_arg_double(varlist, 2, paramCount, &y);
-    sab_cam_on = on ? 1 : 0;
-    sab_cam_x = x;
-    sab_cam_y = y;
+    fab_arg_long(varlist, 0, paramCount, &on);
+    fab_arg_double(varlist, 1, paramCount, &x);
+    fab_arg_double(varlist, 2, paramCount, &y);
+    fab_cam_on = on ? 1 : 0;
+    fab_cam_x = x;
+    fab_cam_y = y;
     *pretvar = NULL;
     return S_OK;
 }
 
 /* Called by the engine right after update_scroller(). */
-void sab_camera_apply(void)
+void fab_camera_apply(void)
 {
-    if(!sab_cam_on || !level)
+    if(!fab_cam_on || !level)
     {
         return;
     }
-    advancex = sab_cam_x;
-    advancey = sab_cam_y;
+    advancex = fab_cam_x;
+    advancey = fab_cam_y;
     if(advancex < 0)
     {
         advancex = 0;
@@ -1387,66 +1388,66 @@ void sab_camera_apply(void)
 
 /* ============================================================ post effects */
 
-static int sab_pfx_on = 0, sab_pfx_curves_on = 0, sab_pfx_n = 0, sab_pfx_have_curves = 0;
-static int sab_pfx_zsplit = 0, sab_pfx_zsplit_set = 0;
-static unsigned char *sab_pfx_lut = NULL;
-static unsigned char sab_pfx_curves[3][256];
-static double sab_pfx_intensity = 0.0, sab_pfx_threshold = 0.5, sab_pfx_spread = 2.5;
+static int fab_pfx_on = 0, fab_pfx_curves_on = 0, fab_pfx_n = 0, fab_pfx_have_curves = 0;
+static int fab_pfx_zsplit = 0, fab_pfx_zsplit_set = 0;
+static unsigned char *fab_pfx_lut = NULL;
+static unsigned char fab_pfx_curves[3][256];
+static double fab_pfx_intensity = 0.0, fab_pfx_threshold = 0.5, fab_pfx_spread = 2.5;
 /* the anamorphic lens flare (Bloom.lensflareMode 1) */
-static double sab_fl_intensity = 0.0, sab_fl_threshold = 0.3, sab_fl_sat = 0.75, sab_fl_stretch = 2.5;
-static double sab_fl_col[4] = {0.4, 0.4, 0.8, 0.75};
-static unsigned char *sab_pfx_a = NULL;        /* graded frame before the bloom, RGB */
-/* duel bullet time (sab_postfx_bullet / sab_postfx_lofi) */
-static int sab_bt_vig = 0, sab_bt_box = 0;
-static double sab_bt_dark = 0, sab_bt_sharp = 0, sab_bt_contrast = 0, sab_bt_red = 1, sab_bt_density = 0,
-              sab_bt_aspect = 16.0 / 9.0, sab_bt_lofi_amount = 0.17;
-static unsigned char *sab_bt_lofi = NULL;      /* 16^3 RGB */
+static double fab_fl_intensity = 0.0, fab_fl_threshold = 0.3, fab_fl_sat = 0.75, fab_fl_stretch = 2.5;
+static double fab_fl_col[4] = {0.4, 0.4, 0.8, 0.75};
+static unsigned char *fab_pfx_a = NULL;        /* graded frame before the bloom, RGB */
+/* duel bullet time (fab_postfx_bullet / fab_postfx_lofi) */
+static int fab_bt_vig = 0, fab_bt_box = 0;
+static double fab_bt_dark = 0, fab_bt_sharp = 0, fab_bt_contrast = 0, fab_bt_red = 1, fab_bt_density = 0,
+              fab_bt_aspect = 16.0 / 9.0, fab_bt_lofi_amount = 0.17;
+static unsigned char *fab_bt_lofi = NULL;      /* 16^3 RGB */
 /* screen-quad fade (a level-complete wipe): F, shader time, noise 512^2 */
-static double sab_sq_fade = 0, sab_sq_time = 0;
-static unsigned char *sab_sq_noise = NULL;
+static double fab_sq_fade = 0, fab_sq_time = 0;
+static unsigned char *fab_sq_noise = NULL;
 /* Colorful Grayscale: blend amount, 0 off */
-static double sab_gs_amount = 0;
+static double fab_gs_amount = 0;
 
 /* Direct-mapped cache of graded colours (pixel art: few colours per frame). */
-#define SAB_PFX_CACHE 65536
-static unsigned int sab_pfx_ckey[SAB_PFX_CACHE];
-static unsigned char sab_pfx_cval[SAB_PFX_CACHE][3];
+#define FAB_PFX_CACHE 65536
+static unsigned int fab_pfx_ckey[FAB_PFX_CACHE];
+static unsigned char fab_pfx_cval[FAB_PFX_CACHE][3];
 
-static int sab_postfx_grading(void)
+static int fab_postfx_grading(void)
 {
-    return sab_pfx_on && sab_pfx_lut;
+    return fab_pfx_on && fab_pfx_lut;
 }
 
-int sab_postfx_active(void)
+int fab_postfx_active(void)
 {
     /* the screen quad's fade too: the level complete wipe of a level
        without grading) */
-    return sab_postfx_grading() || sab_gs_amount > 0 || (sab_sq_fade > 0 && sab_sq_noise);
+    return fab_postfx_grading() || fab_gs_amount > 0 || (fab_sq_fade > 0 && fab_sq_noise);
 }
 
-int sab_postfx_split(void)
+int fab_postfx_split(void)
 {
-    return sab_pfx_zsplit_set ? sab_pfx_zsplit : HUD_Z;
+    return fab_pfx_zsplit_set ? fab_pfx_zsplit : HUD_Z;
 }
 
-HRESULT sab_postfx_load(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
+HRESULT fab_postfx_load(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
 {
-    const char *lp = sab_arg_str(varlist, 0, paramCount), *cp = sab_arg_str(varlist, 1, paramCount);
+    const char *lp = fab_arg_str(varlist, 0, paramCount), *cp = fab_arg_str(varlist, 1, paramCount);
     size_t len = 0;
     char *buf;
     int n;
 
-    sab_ret_long(pretvar, 0);
-    /* a level's post effects start without the lens flare (sab_postfx_flare) */
-    sab_fl_intensity = 0.0;
+    fab_ret_long(pretvar, 0);
+    /* a level's post effects start without the lens flare (fab_postfx_flare) */
+    fab_fl_intensity = 0.0;
     if(!lp)
     {
         return S_OK;
     }
-    buf = sab_read_file(lp, &len);
+    buf = fab_read_file(lp, &len);
     if(!buf)
     {
-        printf("sab_postfx_load: cannot open %s\n", lp);
+        printf("fab_postfx_load: cannot open %s\n", lp);
         return S_OK;
     }
     for(n = 2; n <= 256 && (size_t)n * n * n * 3 < len; n++)
@@ -1454,87 +1455,87 @@ HRESULT sab_postfx_load(ScriptVariant **varlist, ScriptVariant **pretvar, int pa
     }
     if((size_t)n * n * n * 3 != len)
     {
-        printf("sab_postfx_load: %s is not an N^3 RGB table (%d bytes)\n", lp, (int)len);
+        printf("fab_postfx_load: %s is not an N^3 RGB table (%d bytes)\n", lp, (int)len);
         free(buf);
         return S_OK;
     }
-    free(sab_pfx_lut);
-    sab_pfx_lut = (unsigned char *)buf;
-    memset(sab_pfx_ckey, 0, sizeof(sab_pfx_ckey));
-    sab_pfx_n = n;
-    sab_pfx_have_curves = 0;
+    free(fab_pfx_lut);
+    fab_pfx_lut = (unsigned char *)buf;
+    memset(fab_pfx_ckey, 0, sizeof(fab_pfx_ckey));
+    fab_pfx_n = n;
+    fab_pfx_have_curves = 0;
     if(cp && cp[0])
     {
-        buf = sab_read_file(cp, &len);
+        buf = fab_read_file(cp, &len);
         if(buf && len == 768)
         {
-            memcpy(sab_pfx_curves, buf, 768);
-            sab_pfx_have_curves = 1;
+            memcpy(fab_pfx_curves, buf, 768);
+            fab_pfx_have_curves = 1;
         }
         else
         {
-            printf("sab_postfx_load: bad curves file %s\n", cp);
+            printf("fab_postfx_load: bad curves file %s\n", cp);
         }
         free(buf);
     }
-    sab_ret_long(pretvar, 1);
+    fab_ret_long(pretvar, 1);
     return S_OK;
 }
 
-HRESULT sab_postfx(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
+HRESULT fab_postfx(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
 {
     LONG on = 0, curves = 1;
 
-    sab_arg_long(varlist, 0, paramCount, &on);
-    sab_arg_long(varlist, 1, paramCount, &curves);
-    sab_pfx_on = on ? 1 : 0;
-    sab_pfx_curves_on = curves ? 1 : 0;
+    fab_arg_long(varlist, 0, paramCount, &on);
+    fab_arg_long(varlist, 1, paramCount, &curves);
+    fab_pfx_on = on ? 1 : 0;
+    fab_pfx_curves_on = curves ? 1 : 0;
     *pretvar = NULL;
     return S_OK;
 }
 
-HRESULT sab_postfx_bloom(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
+HRESULT fab_postfx_bloom(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
 {
     DOUBLE i = 0, t = 0.5, s = 2.5;
 
-    sab_arg_double(varlist, 0, paramCount, &i);
-    sab_arg_double(varlist, 1, paramCount, &t);
+    fab_arg_double(varlist, 0, paramCount, &i);
+    fab_arg_double(varlist, 1, paramCount, &t);
     if(paramCount > 2)
     {
-        sab_arg_double(varlist, 2, paramCount, &s);
+        fab_arg_double(varlist, 2, paramCount, &s);
     }
-    sab_pfx_intensity = i;
-    sab_pfx_threshold = t;
-    sab_pfx_spread = s;
+    fab_pfx_intensity = i;
+    fab_pfx_threshold = t;
+    fab_pfx_spread = s;
     *pretvar = NULL;
     return S_OK;
 }
 
-HRESULT sab_postfx_flare(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
+HRESULT fab_postfx_flare(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
 {
     DOUBLE v = 0;
     int i;
 
-    sab_arg_double(varlist, 0, paramCount, &v);
-    sab_fl_intensity = v;
-    if(paramCount > 1 && sab_arg_double(varlist, 1, paramCount, &v))
+    fab_arg_double(varlist, 0, paramCount, &v);
+    fab_fl_intensity = v;
+    if(paramCount > 1 && fab_arg_double(varlist, 1, paramCount, &v))
     {
-        sab_fl_threshold = v;
+        fab_fl_threshold = v;
     }
-    if(paramCount > 2 && sab_arg_double(varlist, 2, paramCount, &v))
+    if(paramCount > 2 && fab_arg_double(varlist, 2, paramCount, &v))
     {
-        sab_fl_sat = v;
+        fab_fl_sat = v;
     }
     for(i = 0; i < 4; i++)
     {
-        if(paramCount > 3 + i && sab_arg_double(varlist, 3 + i, paramCount, &v))
+        if(paramCount > 3 + i && fab_arg_double(varlist, 3 + i, paramCount, &v))
         {
-            sab_fl_col[i] = v;
+            fab_fl_col[i] = v;
         }
     }
-    if(paramCount > 7 && sab_arg_double(varlist, 7, paramCount, &v))
+    if(paramCount > 7 && fab_arg_double(varlist, 7, paramCount, &v))
     {
-        sab_fl_stretch = v;
+        fab_fl_stretch = v;
     }
     *pretvar = NULL;
     return S_OK;
@@ -1549,7 +1550,7 @@ HRESULT sab_postfx_flare(ScriptVariant **varlist, ScriptVariant **pretvar, int p
  * reach, stretchWidth x {1, 2, 4, 2, 2} quarter-size texels x 4) and added
  * to the bloom (which the bloom intensity then scales).
  */
-static void sab_fl_hblur(int *a, int w, int h, int r, int *tmp)
+static void fab_fl_hblur(int *a, int w, int h, int r, int *tmp)
 {
     int x, y, c, k, n = 2 * r + 1;
 
@@ -1576,10 +1577,10 @@ static void sab_fl_hblur(int *a, int w, int h, int r, int *tmp)
     memcpy(a, tmp, (size_t)w * h * 3 * sizeof(int));
 }
 
-static void sab_fl_add(const unsigned char *src, unsigned char *bloom, int w, int h)
+static void fab_fl_add(const unsigned char *src, unsigned char *bloom, int w, int h)
 {
-    int *a, *tmp, x, i, th = (int)(sab_fl_threshold * 255 + 0.5);
-    double k = sab_fl_col[3] * sab_fl_intensity;
+    int *a, *tmp, x, i, th = (int)(fab_fl_threshold * 255 + 0.5);
+    double k = fab_fl_col[3] * fab_fl_intensity;
     static const int mul[5] = {1, 2, 4, 2, 2};
 
     a = malloc((size_t)w * h * 3 * sizeof(int));
@@ -1595,14 +1596,14 @@ static void sab_fl_add(const unsigned char *src, unsigned char *bloom, int w, in
         const unsigned char *s = src + x * 3;
         int r = s[0] > th ? s[0] - th : 0, g = s[1] > th ? s[1] - th : 0, b = s[2] > th ? s[2] - th : 0;
         double l = 0.299 * r + 0.587 * g + 0.114 * b;
-        a[x * 3 + 0] = (int)((l + (r - l) * sab_fl_sat) * sab_fl_col[0] * k * 256);
-        a[x * 3 + 1] = (int)((l + (g - l) * sab_fl_sat) * sab_fl_col[1] * k * 256);
-        a[x * 3 + 2] = (int)((l + (b - l) * sab_fl_sat) * sab_fl_col[2] * k * 256);
+        a[x * 3 + 0] = (int)((l + (r - l) * fab_fl_sat) * fab_fl_col[0] * k * 256);
+        a[x * 3 + 1] = (int)((l + (g - l) * fab_fl_sat) * fab_fl_col[1] * k * 256);
+        a[x * 3 + 2] = (int)((l + (b - l) * fab_fl_sat) * fab_fl_col[2] * k * 256);
     }
     for(i = 0; i < 5; i++)
     {
-        int r = (int)(sab_fl_stretch * mul[i] * 4 * w / 160.0 + 0.5);
-        sab_fl_hblur(a, w, h, r < 1 ? 1 : r, tmp);
+        int r = (int)(fab_fl_stretch * mul[i] * 4 * w / 160.0 + 0.5);
+        fab_fl_hblur(a, w, h, r < 1 ? 1 : r, tmp);
     }
     for(x = 0; x < w * h * 3; x++)
     {
@@ -1613,22 +1614,22 @@ static void sab_fl_add(const unsigned char *src, unsigned char *bloom, int w, in
     free(tmp);
 }
 
-//sab_quit(): quit the game (the main menu's QUIT, Application.Quit): the
+//fab_quit(): quit the game (the main menu's QUIT, Application.Quit): the
 //engine shuts down (its save, the logs) and the frontend closes the core
 //(RETRO_ENVIRONMENT_SHUTDOWN); never returns
-HRESULT sab_quit(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
+HRESULT fab_quit(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
 {
     *pretvar = NULL;
     borShutdown(0, "");
     return S_OK;
 }
 
-HRESULT sab_rumble(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
+HRESULT fab_rumble(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
 {
     LONG port = 0, ms = 0;
 
-    sab_arg_long(varlist, 0, paramCount, &port);
-    sab_arg_long(varlist, 1, paramCount, &ms);
+    fab_arg_long(varlist, 0, paramCount, &port);
+    fab_arg_long(varlist, 1, paramCount, &ms);
     if(port >= 0 && port < MAX_PLAYERS && savedata.joyrumble[port])
     {
         control_rumble((int)port, 1, (int)ms);
@@ -1637,63 +1638,63 @@ HRESULT sab_rumble(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCo
     return S_OK;
 }
 
-HRESULT sab_postfx_zsplit(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
+HRESULT fab_postfx_zsplit(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
 {
     LONG z = 0;
 
-    if(sab_arg_long(varlist, 0, paramCount, &z))
+    if(fab_arg_long(varlist, 0, paramCount, &z))
     {
-        sab_pfx_zsplit = (int)z;
-        sab_pfx_zsplit_set = 1;
+        fab_pfx_zsplit = (int)z;
+        fab_pfx_zsplit_set = 1;
     }
     *pretvar = NULL;
     return S_OK;
 }
 
 
-HRESULT sab_postfx_bullet(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
+HRESULT fab_postfx_bullet(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
 {
     LONG vig = 0, box = 0;
     DOUBLE d = 0, sh = 0, c = 0, r = 1, den = 0, asp = 16.0 / 9.0;
 
-    sab_arg_long(varlist, 0, paramCount, &vig);
-    sab_arg_double(varlist, 1, paramCount, &d);
-    sab_arg_double(varlist, 2, paramCount, &sh);
-    sab_arg_double(varlist, 3, paramCount, &c);
-    sab_arg_double(varlist, 4, paramCount, &r);
-    sab_arg_double(varlist, 5, paramCount, &den);
-    sab_arg_long(varlist, 6, paramCount, &box);
-    sab_arg_double(varlist, 7, paramCount, &asp);
-    sab_bt_vig = vig ? 1 : 0;
-    sab_bt_dark = d;
-    sab_bt_sharp = sh;
-    sab_bt_contrast = c;
-    sab_bt_red = r;
-    sab_bt_density = den;
-    sab_bt_box = box ? 1 : 0;
-    sab_bt_aspect = asp > 0 ? asp : 16.0 / 9.0;
+    fab_arg_long(varlist, 0, paramCount, &vig);
+    fab_arg_double(varlist, 1, paramCount, &d);
+    fab_arg_double(varlist, 2, paramCount, &sh);
+    fab_arg_double(varlist, 3, paramCount, &c);
+    fab_arg_double(varlist, 4, paramCount, &r);
+    fab_arg_double(varlist, 5, paramCount, &den);
+    fab_arg_long(varlist, 6, paramCount, &box);
+    fab_arg_double(varlist, 7, paramCount, &asp);
+    fab_bt_vig = vig ? 1 : 0;
+    fab_bt_dark = d;
+    fab_bt_sharp = sh;
+    fab_bt_contrast = c;
+    fab_bt_red = r;
+    fab_bt_density = den;
+    fab_bt_box = box ? 1 : 0;
+    fab_bt_aspect = asp > 0 ? asp : 16.0 / 9.0;
     *pretvar = NULL;
     return S_OK;
 }
 
 /*
- * sab_postfx_grayscale(amount): Colorful's Grayscale on the camera's image,
+ * fab_postfx_grayscale(amount): Colorful's Grayscale on the camera's image,
  * after the grading (lum = 0.299 r + 0.587 g + 0.114 b, rgb = lerp(rgb, lum,
  * amount)); 0 = off. Works without the grading table.
  */
-HRESULT sab_postfx_grayscale(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
+HRESULT fab_postfx_grayscale(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
 {
     DOUBLE a = 0;
 
-    sab_arg_double(varlist, 0, paramCount, &a);
-    sab_gs_amount = a < 0 ? 0 : (a > 1 ? 1 : a);
+    fab_arg_double(varlist, 0, paramCount, &a);
+    fab_gs_amount = a < 0 ? 0 : (a > 1 ? 1 : a);
     *pretvar = NULL;
     return S_OK;
 }
 
-static void sab_gs_apply(unsigned char *a, int W, int H)
+static void fab_gs_apply(unsigned char *a, int W, int H)
 {
-    int i, n = W * H, k = (int)(sab_gs_amount * 256 + 0.5);
+    int i, n = W * H, k = (int)(fab_gs_amount * 256 + 0.5);
 
     if(k <= 0)
     {
@@ -1708,37 +1709,37 @@ static void sab_gs_apply(unsigned char *a, int W, int H)
     }
 }
 
-static void sab_lut3(const unsigned char *L, int n, const unsigned char *src, unsigned char *dst);
+static void fab_lut3(const unsigned char *L, int n, const unsigned char *src, unsigned char *dst);
 
 /* The post LUT (after the bloom and the bullet-time effects) and the static
    contrast vignette (CC_ContrastVignette enabled in the scene) of a camera
    chain. */
-static unsigned char *sab_pp_lut = NULL;
-static int sab_pp_n = 0, sab_pv_on = 0;
-static double sab_pv_c[2], sab_pv_d[4], sab_pv_k[3];
-static unsigned int sab_pp_ckey[SAB_PFX_CACHE];
-static unsigned char sab_pp_cval[SAB_PFX_CACHE][3];
+static unsigned char *fab_pp_lut = NULL;
+static int fab_pp_n = 0, fab_pv_on = 0;
+static double fab_pv_c[2], fab_pv_d[4], fab_pv_k[3];
+static unsigned int fab_pp_ckey[FAB_PFX_CACHE];
+static unsigned char fab_pp_cval[FAB_PFX_CACHE][3];
 
-//sab_postfx_post(path): an N^3 RGB table applied after the bloom ("" none)
-HRESULT sab_postfx_post(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
+//fab_postfx_post(path): an N^3 RGB table applied after the bloom ("" none)
+HRESULT fab_postfx_post(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
 {
-    const char *lp = sab_arg_str(varlist, 0, paramCount);
+    const char *lp = fab_arg_str(varlist, 0, paramCount);
     size_t len = 0;
     char *buf;
     int n;
 
-    sab_ret_long(pretvar, 0);
-    free(sab_pp_lut);
-    sab_pp_lut = NULL;
-    sab_pp_n = 0;
+    fab_ret_long(pretvar, 0);
+    free(fab_pp_lut);
+    fab_pp_lut = NULL;
+    fab_pp_n = 0;
     if(!lp || !lp[0])
     {
         return S_OK;
     }
-    buf = sab_read_file(lp, &len);
+    buf = fab_read_file(lp, &len);
     if(!buf)
     {
-        printf("sab_postfx_post: cannot open %s\n", lp);
+        printf("fab_postfx_post: cannot open %s\n", lp);
         return S_OK;
     }
     for(n = 2; n <= 256 && (size_t)n * n * n * 3 < len; n++)
@@ -1746,49 +1747,49 @@ HRESULT sab_postfx_post(ScriptVariant **varlist, ScriptVariant **pretvar, int pa
     }
     if((size_t)n * n * n * 3 != len)
     {
-        printf("sab_postfx_post: %s is not an N^3 RGB table (%d bytes)\n", lp, (int)len);
+        printf("fab_postfx_post: %s is not an N^3 RGB table (%d bytes)\n", lp, (int)len);
         free(buf);
         return S_OK;
     }
-    sab_pp_lut = (unsigned char *)buf;
-    sab_pp_n = n;
-    memset(sab_pp_ckey, 0, sizeof(sab_pp_ckey));
-    sab_ret_long(pretvar, 1);
+    fab_pp_lut = (unsigned char *)buf;
+    fab_pp_n = n;
+    memset(fab_pp_ckey, 0, sizeof(fab_pp_ckey));
+    fab_ret_long(pretvar, 1);
     return S_OK;
 }
 
-//sab_postfx_vignette(on, cx, cy, sharpness, darkness, contrast, kr, kg, kb, edge): a static
+//fab_postfx_vignette(on, cx, cy, sharpness, darkness, contrast, kr, kg, kb, edge): a static
 //CC_ContrastVignette after the post LUT
-HRESULT sab_postfx_vignette(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
+HRESULT fab_postfx_vignette(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
 {
     LONG on = 0;
     DOUBLE v[9] = {0.5, 0.5, 0, 0, 0, 1, 1, 1, 0};
     int i;
 
-    sab_arg_long(varlist, 0, paramCount, &on);
+    fab_arg_long(varlist, 0, paramCount, &on);
     for(i = 0; i < 9; i++)
     {
-        sab_arg_double(varlist, i + 1, paramCount, &v[i]);
+        fab_arg_double(varlist, i + 1, paramCount, &v[i]);
     }
-    sab_pv_on = on != 0;
-    sab_pv_c[0] = v[0];
-    sab_pv_c[1] = v[1];
-    sab_pv_d[0] = v[2] * 0.01;
-    sab_pv_d[1] = v[3] * 0.02;
-    sab_pv_d[2] = v[4] * 0.01;
-    sab_pv_d[3] = v[8] * 0.01;
-    sab_pv_k[0] = v[5];
-    sab_pv_k[1] = v[6];
-    sab_pv_k[2] = v[7];
+    fab_pv_on = on != 0;
+    fab_pv_c[0] = v[0];
+    fab_pv_c[1] = v[1];
+    fab_pv_d[0] = v[2] * 0.01;
+    fab_pv_d[1] = v[3] * 0.02;
+    fab_pv_d[2] = v[4] * 0.01;
+    fab_pv_d[3] = v[8] * 0.01;
+    fab_pv_k[0] = v[5];
+    fab_pv_k[1] = v[6];
+    fab_pv_k[2] = v[7];
     *pretvar = NULL;
     return S_OK;
 }
 
-static void sab_pp_apply(unsigned char *a, int W, int H)
+static void fab_pp_apply(unsigned char *a, int W, int H)
 {
     int x, y, ch;
 
-    if(sab_pp_lut)
+    if(fab_pp_lut)
     {
         for(y = 0; y < W * H; y++)
         {
@@ -1796,17 +1797,17 @@ static void sab_pp_apply(unsigned char *a, int W, int H)
             unsigned int key = p[0] | (p[1] << 8) | (p[2] << 16) | 0x1000000u;
             unsigned int h = (key * 2654435761u) >> 16;
 
-            if(sab_pp_ckey[h] != key)
+            if(fab_pp_ckey[h] != key)
             {
-                sab_lut3(sab_pp_lut, sab_pp_n, p, sab_pp_cval[h]);
-                sab_pp_ckey[h] = key;
+                fab_lut3(fab_pp_lut, fab_pp_n, p, fab_pp_cval[h]);
+                fab_pp_ckey[h] = key;
             }
-            p[0] = sab_pp_cval[h][0];
-            p[1] = sab_pp_cval[h][1];
-            p[2] = sab_pp_cval[h][2];
+            p[0] = fab_pp_cval[h][0];
+            p[1] = fab_pp_cval[h][1];
+            p[2] = fab_pp_cval[h][2];
         }
     }
-    if(!sab_pv_on)
+    if(!fab_pv_on)
     {
         return;
     }
@@ -1816,19 +1817,19 @@ static void sab_pp_apply(unsigned char *a, int W, int H)
        column is cached in m per pixel */
     for(y = 0; y < H; y++)
     {
-        double vy = (H - 1 - y + 0.5) / H - sab_pv_c[1];
+        double vy = (H - 1 - y + 0.5) / H - fab_pv_c[1];
         for(x = 0; x < W; x++)
         {
             unsigned char *p = a + ((size_t)y * W + x) * 3;
-            double vx = (x + 0.5) / W - sab_pv_c[0], d = sqrt(vx * vx + vy * vy), t, m, f;
+            double vx = (x + 0.5) / W - fab_pv_c[0], d = sqrt(vx * vx + vy * vy), t, m, f;
 
-            t = (d * (sab_pv_d[0] + sab_pv_d[1]) - 0.8) / (sab_pv_d[0] * 0.799 - 0.8);
+            t = (d * (fab_pv_d[0] + fab_pv_d[1]) - 0.8) / (fab_pv_d[0] * 0.799 - 0.8);
             t = t < 0 ? 0 : (t > 1 ? 1 : t);
             m = t * t * (3 - 2 * t);
-            f = 1 - sab_pv_d[2] * (m - 1) - sab_pv_d[3];
+            f = 1 - fab_pv_d[2] * (m - 1) - fab_pv_d[3];
             for(ch = 0; ch < 3; ch++)
             {
-                double c = ((p[ch] / 255.0 - sab_pv_k[ch]) * f + sab_pv_k[ch]) * m;
+                double c = ((p[ch] / 255.0 - fab_pv_k[ch]) * f + fab_pv_k[ch]) * m;
                 int i = (int)(c * 255.0 + 0.5);
                 p[ch] = (unsigned char)(i < 0 ? 0 : (i > 255 ? 255 : i));
             }
@@ -1836,68 +1837,68 @@ static void sab_pp_apply(unsigned char *a, int W, int H)
     }
 }
 
-HRESULT sab_postfx_lofi(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
+HRESULT fab_postfx_lofi(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
 {
-    const char *lp = sab_arg_str(varlist, 0, paramCount);
+    const char *lp = fab_arg_str(varlist, 0, paramCount);
     DOUBLE a = 0.17;
     size_t len = 0;
     char *buf;
 
-    sab_arg_double(varlist, 1, paramCount, &a);
-    sab_ret_long(pretvar, 0);
+    fab_arg_double(varlist, 1, paramCount, &a);
+    fab_ret_long(pretvar, 0);
     if(!lp)
     {
         return S_OK;
     }
-    buf = sab_read_file(lp, &len);
+    buf = fab_read_file(lp, &len);
     if(!buf || len != 16 * 16 * 16 * 3)
     {
-        printf("sab_postfx_lofi: %s is not a 16^3 RGB table\n", lp);
+        printf("fab_postfx_lofi: %s is not a 16^3 RGB table\n", lp);
         free(buf);
         return S_OK;
     }
-    free(sab_bt_lofi);
-    sab_bt_lofi = (unsigned char *)buf;
-    sab_bt_lofi_amount = a;
-    sab_ret_long(pretvar, 1);
+    free(fab_bt_lofi);
+    fab_bt_lofi = (unsigned char *)buf;
+    fab_bt_lofi_amount = a;
+    fab_ret_long(pretvar, 1);
     return S_OK;
 }
 
 /*
- * sab_postfx_screenquad(fade, time [, noise_path]): a screen-quad _FadeOut
+ * fab_postfx_screenquad(fade, time [, noise_path]): a screen-quad _FadeOut
  * on the graded frame (docs/level-complete.md 3): per pixel, uv snapped to the
  * frame grid, n = noise(0.3 v, 0.8 v + 0.05 cos(10 u + 4 t)) (red channel,
  * bilinear, repeat), u += 3 F (n + 0.2), u > 1 -> black. fade 0 = off.
  * noise_path: 512 x 512 bytes, top row first (loaded once).
  */
-HRESULT sab_postfx_screenquad(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
+HRESULT fab_postfx_screenquad(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
 {
     DOUBLE f = 0, t = 0;
-    const char *np = sab_arg_str(varlist, 2, paramCount);
+    const char *np = fab_arg_str(varlist, 2, paramCount);
 
-    sab_arg_double(varlist, 0, paramCount, &f);
-    sab_arg_double(varlist, 1, paramCount, &t);
-    sab_sq_fade = f;
-    sab_sq_time = t;
-    if(np && !sab_sq_noise)
+    fab_arg_double(varlist, 0, paramCount, &f);
+    fab_arg_double(varlist, 1, paramCount, &t);
+    fab_sq_fade = f;
+    fab_sq_time = t;
+    if(np && !fab_sq_noise)
     {
         size_t len = 0;
-        char *buf = sab_read_file(np, &len);
+        char *buf = fab_read_file(np, &len);
         if(buf && len == 512 * 512)
         {
-            sab_sq_noise = (unsigned char *)buf;
+            fab_sq_noise = (unsigned char *)buf;
         }
         else
         {
-            printf("sab_postfx_screenquad: %s is not a 512^2 table\n", np);
+            printf("fab_postfx_screenquad: %s is not a 512^2 table\n", np);
             free(buf);
         }
     }
-    sab_ret_long(pretvar, sab_sq_noise != NULL);
+    fab_ret_long(pretvar, fab_sq_noise != NULL);
     return S_OK;
 }
 
-static double sab_sq_sample(double s, double t)
+static double fab_sq_sample(double s, double t)
 {
     /* Unity uv (v up) on the top-row-first table, bilinear, repeat */
     double x = s * 512 - 0.5, y = (1 - t) * 512 - 0.5, fx, fy;
@@ -1911,17 +1912,17 @@ static double sab_sq_sample(double s, double t)
     y1 = ((y0 + 1) % 512 + 512) % 512;
     x0 = (x0 % 512 + 512) % 512;
     y0 = (y0 % 512 + 512) % 512;
-    return ((sab_sq_noise[y0 * 512 + x0] * (1 - fx) + sab_sq_noise[y0 * 512 + x1] * fx) * (1 - fy)
-            + (sab_sq_noise[y1 * 512 + x0] * (1 - fx) + sab_sq_noise[y1 * 512 + x1] * fx) * fy) / 255.0;
+    return ((fab_sq_noise[y0 * 512 + x0] * (1 - fx) + fab_sq_noise[y0 * 512 + x1] * fx) * (1 - fy)
+            + (fab_sq_noise[y1 * 512 + x0] * (1 - fx) + fab_sq_noise[y1 * 512 + x1] * fx) * fy) / 255.0;
 }
 
 /* on the 32-bit screen (4 bytes per pixel), after the curves: the quad shows the camera's render texture */
-static void sab_sq_apply(unsigned char *a, int W, int H)
+static void fab_sq_apply(unsigned char *a, int W, int H)
 {
     int x, y, sx;
     unsigned char *row;
 
-    if(sab_sq_fade <= 0 || !sab_sq_noise)
+    if(fab_sq_fade <= 0 || !fab_sq_noise)
     {
         return;
     }
@@ -1934,8 +1935,8 @@ static void sab_sq_apply(unsigned char *a, int W, int H)
         {
             double u = (x + 0.5) / W, n;
             unsigned char *d = a + ((size_t)y * W + x) * 4;
-            n = sab_sq_sample(0.3 * v, 0.8 * v + 0.05 * cos(10 * u + 4 * sab_sq_time));
-            u += 3 * sab_sq_fade * (n + 0.2);
+            n = fab_sq_sample(0.3 * v, 0.8 * v + 0.05 * cos(10 * u + 4 * fab_sq_time));
+            u += 3 * fab_sq_fade * (n + 0.2);
             if(u > 1)
             {
                 d[0] = d[1] = d[2] = 0;
@@ -1951,30 +1952,30 @@ static void sab_sq_apply(unsigned char *a, int W, int H)
     free(row);
 }
 
-static double sab_bt_sat(double v)
+static double fab_bt_sat(double v)
 {
     return v < 0 ? 0 : (v > 1 ? 1 : v);
 }
 
 /* The bullet time chain on the graded RGB frame (vignette, letterbox, photo filter, lo-fi palette). */
-static void sab_bt_apply(unsigned char *a, int W, int H)
+static void fab_bt_apply(unsigned char *a, int W, int H)
 {
-    int x, y, ch, photo = sab_bt_density > 0.01;
-    double Dx = sab_bt_sharp * 0.01, Dy = sab_bt_dark * 0.02, Dz = sab_bt_contrast * 0.01, Dw = 0.0;
+    int x, y, ch, photo = fab_bt_density > 0.01;
+    double Dx = fab_bt_sharp * 0.01, Dy = fab_bt_dark * 0.02, Dz = fab_bt_contrast * 0.01, Dw = 0.0;
     double k[3], off = 0;
     int top = 0, bot = H;
 
-    if(!sab_bt_vig && !sab_bt_box && !photo)
+    if(!fab_bt_vig && !fab_bt_box && !photo)
     {
         return;
     }
-    k[0] = sab_bt_red;
+    k[0] = fab_bt_red;
     k[1] = 1.0;
     k[2] = 1.0;
-    if(sab_bt_box)
+    if(fab_bt_box)
     {
         /* Letterbox: rows outside [off, 1 - off], off = (H - W / aspect) / 2 / H */
-        off = (H - W / sab_bt_aspect) / 2.0 / H;
+        off = (H - W / fab_bt_aspect) / 2.0 / H;
         if(off > 0)
         {
             top = (int)(off * H + 0.5);
@@ -1998,15 +1999,15 @@ static void sab_bt_apply(unsigned char *a, int W, int H)
             {
                 c[ch] = p[ch] / 255.0;
             }
-            if(sab_bt_vig)
+            if(fab_bt_vig)
             {
                 double vx = (x + 0.5) / W - 0.71;
                 d = sqrt(vx * vx + vy * vy);
-                t = sab_bt_sat((d * (Dx + Dy) - 0.8) / (Dx * 0.799 - 0.8));
+                t = fab_bt_sat((d * (Dx + Dy) - 0.8) / (Dx * 0.799 - 0.8));
                 m = t * t * (3 - 2 * t);
                 for(ch = 0; ch < 3; ch++)
                 {
-                    c[ch] = sab_bt_sat(((c[ch] - k[ch]) * (1 - Dz * (m - 1) - Dw) + k[ch]) * m);
+                    c[ch] = fab_bt_sat(((c[ch] - k[ch]) * (1 - Dz * (m - 1) - Dw) + k[ch]) * m);
                 }
             }
             if(photo)
@@ -2015,57 +2016,57 @@ static void sab_bt_apply(unsigned char *a, int W, int H)
                 L = c[0] * 0.222 + c[1] * 0.707 + c[2] * 0.071;
                 for(ch = 0; ch < 3; ch++)
                 {
-                    f = col[ch] * sab_bt_sat(2 * L);
-                    f = f + (1 - f) * sab_bt_sat(L - 0.5) * 2;
-                    c[ch] = c[ch] + (f - c[ch]) * sab_bt_sat(L * sab_bt_density);
+                    f = col[ch] * fab_bt_sat(2 * L);
+                    f = f + (1 - f) * fab_bt_sat(L - 0.5) * 2;
+                    c[ch] = c[ch] + (f - c[ch]) * fab_bt_sat(L * fab_bt_density);
                 }
-                if(sab_bt_lofi)
+                if(fab_bt_lofi)
                 {
-                    int r = (int)(sab_bt_sat(c[0]) * 15 + 0.5), g = (int)(sab_bt_sat(c[1]) * 15 + 0.5),
-                        b = (int)(sab_bt_sat(c[2]) * 15 + 0.5);
-                    const unsigned char *q = sab_bt_lofi + ((b * 16 + g) * 16 + r) * 3;
+                    int r = (int)(fab_bt_sat(c[0]) * 15 + 0.5), g = (int)(fab_bt_sat(c[1]) * 15 + 0.5),
+                        b = (int)(fab_bt_sat(c[2]) * 15 + 0.5);
+                    const unsigned char *q = fab_bt_lofi + ((b * 16 + g) * 16 + r) * 3;
                     for(ch = 0; ch < 3; ch++)
                     {
-                        c[ch] = c[ch] + sab_bt_lofi_amount * (q[ch] / 255.0 - c[ch]);
+                        c[ch] = c[ch] + fab_bt_lofi_amount * (q[ch] / 255.0 - c[ch]);
                     }
                 }
             }
             for(ch = 0; ch < 3; ch++)
             {
-                p[ch] = (unsigned char)(sab_bt_sat(c[ch]) * 255 + 0.5);
+                p[ch] = (unsigned char)(fab_bt_sat(c[ch]) * 255 + 0.5);
             }
         }
     }
 }
 
-static void sab_pfx_lookup_slow(const unsigned char *src, unsigned char *dst);
+static void fab_pfx_lookup_slow(const unsigned char *src, unsigned char *dst);
 
-static void sab_pfx_lookup(const unsigned char *src, unsigned char *dst)
+static void fab_pfx_lookup(const unsigned char *src, unsigned char *dst)
 {
     unsigned int key = src[0] | (src[1] << 8) | (src[2] << 16) | 0x1000000u;
     unsigned int h = (key * 2654435761u) >> 16;
 
-    if(sab_pfx_ckey[h] == key)
+    if(fab_pfx_ckey[h] == key)
     {
-        dst[0] = sab_pfx_cval[h][0];
-        dst[1] = sab_pfx_cval[h][1];
-        dst[2] = sab_pfx_cval[h][2];
+        dst[0] = fab_pfx_cval[h][0];
+        dst[1] = fab_pfx_cval[h][1];
+        dst[2] = fab_pfx_cval[h][2];
         return;
     }
-    sab_pfx_lookup_slow(src, dst);
-    sab_pfx_ckey[h] = key;
-    sab_pfx_cval[h][0] = dst[0];
-    sab_pfx_cval[h][1] = dst[1];
-    sab_pfx_cval[h][2] = dst[2];
+    fab_pfx_lookup_slow(src, dst);
+    fab_pfx_ckey[h] = key;
+    fab_pfx_cval[h][0] = dst[0];
+    fab_pfx_cval[h][1] = dst[1];
+    fab_pfx_cval[h][2] = dst[2];
 }
 
 /* Trilinear lookup of one 8-bit colour in the N^3 table. */
-static void sab_pfx_lookup_slow(const unsigned char *src, unsigned char *dst)
+static void fab_pfx_lookup_slow(const unsigned char *src, unsigned char *dst)
 {
-    sab_lut3(sab_pfx_lut, sab_pfx_n, src, dst);
+    fab_lut3(fab_pfx_lut, fab_pfx_n, src, dst);
 }
 
-static void sab_lut3(const unsigned char *L, int n, const unsigned char *src, unsigned char *dst)
+static void fab_lut3(const unsigned char *L, int n, const unsigned char *src, unsigned char *dst)
 {
     int ch, i;
     int fr = src[0] * (n - 1), fg = src[1] * (n - 1), fb = src[2] * (n - 1);
@@ -2096,7 +2097,7 @@ static void sab_lut3(const unsigned char *L, int n, const unsigned char *src, un
 }
 
 /* [1, 2, 1] / 4 separable tent with clamped edges (an 8-bit pass each way). */
-static void sab_pfx_tent(unsigned char *q, int w, int h, unsigned char *tmp)
+static void fab_pfx_tent(unsigned char *q, int w, int h, unsigned char *tmp)
 {
     int x, y, c;
 
@@ -2128,7 +2129,7 @@ static void sab_pfx_tent(unsigned char *q, int w, int h, unsigned char *tmp)
 
 /* BlurAndFlares pass 4: 9 bilinear taps at 0, +-1, +-2, +-3, +-5 x unit,
    weights 0.225, 0.15, 0.11, 0.075, 0.0525, folded into an integer kernel. */
-static int sab_pfx_kernel(double unit, double *k, int maxr)
+static int fab_pfx_kernel(double unit, double *k, int maxr)
 {
     static const double off[5] = {0, 1, 2, 3, 5}, wt[5] = {0.225, 0.15, 0.11, 0.075, 0.0525};
     int i, s, r = 0;
@@ -2165,12 +2166,12 @@ static int sab_pfx_kernel(double unit, double *k, int maxr)
     return r;
 }
 
-static void sab_pfx_blur(unsigned char *src, unsigned char *dst, int w, int h, double unit, unsigned char *tmp)
+static void fab_pfx_blur(unsigned char *src, unsigned char *dst, int w, int h, double unit, unsigned char *tmp)
 {
     double k[25];
     int R = 12, x, y, c, i, nt = 0, off[25], wt[25];
 
-    sab_pfx_kernel(unit, k, R);
+    fab_pfx_kernel(unit, k, R);
     for(i = 0; i <= 2 * R; i++)
     {
         if(k[i] > 0)
@@ -2220,7 +2221,7 @@ static void sab_pfx_blur(unsigned char *src, unsigned char *dst, int w, int h, d
 
 /* Bilinear 2x upsample (texel centres), RGB: output texel 2i samples
    0.75 src i + 0.25 src i-1, 2i+1 samples 0.75 src i + 0.25 src i+1. */
-static void sab_pfx_up2(const unsigned char *src, int w, int h, unsigned char *dst)
+static void fab_pfx_up2(const unsigned char *src, int w, int h, unsigned char *dst)
 {
     int W = w * 2, H = h * 2, x, y, c;
 
@@ -2251,28 +2252,28 @@ static void sab_pfx_up2(const unsigned char *src, int w, int h, unsigned char *d
  * (4x4 max to a quarter, tent, threshold, two cumulative 9-tap blurs combined
  * with max, tent, 2x bilinear up twice, + intensity), the curves table.
  */
-void sab_postfx_apply(s_screen *scr)
+void fab_postfx_apply(s_screen *scr)
 {
     int W, H, x, y, c, qw, qh, grading;
     unsigned char *px, *q = NULL, *t = NULL, *b0 = NULL, *b1 = NULL, *tmp = NULL, *u1 = NULL, *u2 = NULL, *fl = NULL;
 
-    if(!sab_postfx_active() || !scr || scr->pixelformat != PIXEL_32)
+    if(!fab_postfx_active() || !scr || scr->pixelformat != PIXEL_32)
     {
         return;
     }
     W = scr->width;
     H = scr->height;
-    sab_pfx_a = realloc(sab_pfx_a, (size_t)W * H * 3);
+    fab_pfx_a = realloc(fab_pfx_a, (size_t)W * H * 3);
     px = scr->data;
-    grading = sab_postfx_grading();
+    grading = fab_postfx_grading();
     for(y = 0; y < H; y++)
     {
         for(x = 0; x < W; x++)
         {
-            unsigned char *s = px + ((size_t)y * W + x) * 4, *d = sab_pfx_a + ((size_t)y * W + x) * 3;
+            unsigned char *s = px + ((size_t)y * W + x) * 4, *d = fab_pfx_a + ((size_t)y * W + x) * 3;
             if(grading)
             {
-                sab_pfx_lookup(s, d);
+                fab_pfx_lookup(s, d);
             }
             else
             {
@@ -2282,9 +2283,9 @@ void sab_postfx_apply(s_screen *scr)
             }
         }
     }
-    if(grading && sab_pfx_intensity > 0 && W % 4 == 0 && H % 4 == 0)
+    if(grading && fab_pfx_intensity > 0 && W % 4 == 0 && H % 4 == 0)
     {
-        int th = (int)(sab_pfx_threshold * 255 + 0.5);
+        int th = (int)(fab_pfx_threshold * 255 + 0.5);
         qw = W / 4;
         qh = H / 4;
         q = malloc((size_t)qw * qh * 3);
@@ -2304,7 +2305,7 @@ void sab_postfx_apply(s_screen *scr)
                     {
                         for(i = 0; i < 4; i++)
                         {
-                            int v = sab_pfx_a[((size_t)(y * 4 + j) * W + x * 4 + i) * 3 + c];
+                            int v = fab_pfx_a[((size_t)(y * 4 + j) * W + x * 4 + i) * 3 + c];
                             m = v > m ? v : m;
                         }
                     }
@@ -2312,8 +2313,8 @@ void sab_postfx_apply(s_screen *scr)
                 }
             }
         }
-        sab_pfx_tent(q, qw, qh, tmp);
-        if(sab_fl_intensity > 0)
+        fab_pfx_tent(q, qw, qh, tmp);
+        if(fab_fl_intensity > 0)
         {
             /* the flare's source: the quarter image before the bloom's threshold */
             fl = malloc((size_t)qw * qh * 3);
@@ -2327,27 +2328,27 @@ void sab_postfx_apply(s_screen *scr)
             q[x] = (unsigned char)(q[x] > th ? q[x] - th : 0);
         }
         /* BloomOptimized-style iterations: spread, then spread x 1.25 */
-        sab_pfx_blur(q, b0, qw, qh, sab_pfx_spread * qh / 512.0, tmp);
-        sab_pfx_blur(b0, b1, qw, qh, sab_pfx_spread * 1.25 * qh / 512.0, tmp);
+        fab_pfx_blur(q, b0, qw, qh, fab_pfx_spread * qh / 512.0, tmp);
+        fab_pfx_blur(b0, b1, qw, qh, fab_pfx_spread * 1.25 * qh / 512.0, tmp);
         for(x = 0; x < qw * qh * 3; x++)
         {
             q[x] = b0[x] > b1[x] ? b0[x] : b1[x];
         }
-        sab_pfx_tent(q, qw, qh, tmp);
+        fab_pfx_tent(q, qw, qh, tmp);
         if(fl)
         {
-            sab_fl_add(fl, q, qw, qh);
+            fab_fl_add(fl, q, qw, qh);
             free(fl);
             fl = NULL;
         }
-        sab_pfx_up2(q, qw, qh, u1);
-        sab_pfx_up2(u1, qw * 2, qh * 2, u2);
+        fab_pfx_up2(q, qw, qh, u1);
+        fab_pfx_up2(u1, qw * 2, qh * 2, u2);
         {
-            int ki = (int)(sab_pfx_intensity * 256 + 0.5);
+            int ki = (int)(fab_pfx_intensity * 256 + 0.5);
             for(x = 0; x < W * H * 3; x++)
             {
-                int v = sab_pfx_a[x] + ((ki * u2[x] + 128) >> 8);
-                sab_pfx_a[x] = (unsigned char)(v > 255 ? 255 : v);
+                int v = fab_pfx_a[x] + ((ki * u2[x] + 128) >> 8);
+                fab_pfx_a[x] = (unsigned char)(v > 255 ? 255 : v);
             }
         }
         free(q);
@@ -2357,22 +2358,22 @@ void sab_postfx_apply(s_screen *scr)
         free(u1);
         free(u2);
     }
-    sab_bt_apply(sab_pfx_a, W, H);
+    fab_bt_apply(fab_pfx_a, W, H);
     if(grading)
     {
-        sab_pp_apply(sab_pfx_a, W, H);
+        fab_pp_apply(fab_pfx_a, W, H);
     }
-    sab_gs_apply(sab_pfx_a, W, H);
+    fab_gs_apply(fab_pfx_a, W, H);
     for(y = 0; y < H; y++)
     {
         for(x = 0; x < W; x++)
         {
-            unsigned char *d = px + ((size_t)y * W + x) * 4, *a = sab_pfx_a + ((size_t)y * W + x) * 3;
-            if(grading && sab_pfx_have_curves && sab_pfx_curves_on)
+            unsigned char *d = px + ((size_t)y * W + x) * 4, *a = fab_pfx_a + ((size_t)y * W + x) * 3;
+            if(grading && fab_pfx_have_curves && fab_pfx_curves_on)
             {
-                d[0] = sab_pfx_curves[0][a[0]];
-                d[1] = sab_pfx_curves[1][a[1]];
-                d[2] = sab_pfx_curves[2][a[2]];
+                d[0] = fab_pfx_curves[0][a[0]];
+                d[1] = fab_pfx_curves[1][a[1]];
+                d[2] = fab_pfx_curves[2][a[2]];
             }
             else
             {
@@ -2382,7 +2383,7 @@ void sab_postfx_apply(s_screen *scr)
             }
         }
     }
-    sab_sq_apply(px, W, H);
+    fab_sq_apply(px, W, H);
 }
 
 
@@ -2413,7 +2414,7 @@ void sab_postfx_apply(s_screen *scr)
  * between the two values) of the length back along d, at the depth.
  *
  * col, row: image top-left in level pixels at rest; x, half width: world
- * units (SAB_SC_PPU pixels each). A piece is drawn when it is on and its
+ * units (FAB_SC_PPU pixels each). A piece is drawn when it is on and its
  * layer's owner recycler (if any) is active. group 0 is queued below the
  * level's bglayers (z MIN_INT, negative sort ids in file order), 1 at its
  * depth (sorted with the entities), 2 below the fglayers (FRONTPANEL_Z).
@@ -2423,15 +2424,15 @@ void sab_postfx_apply(s_screen *scr)
  * (the image is the multiplier). The engine's sprites are 8-bit indexed.
  */
 
-#define SAB_SC_PPU 20.0f
-#define SAB_SC_CAMW 32.0f       /* CameraManager.WORLD_CAMERA_WIDTH */
-#define SAB_SC_MAXV 32
+#define FAB_SC_PPU 20.0f
+#define FAB_SC_CAMW 32.0f       /* CameraManager.WORLD_CAMERA_WIDTH */
+#define FAB_SC_MAXV 32
 
 typedef struct
 {
     int w, h;
     unsigned char *px;          /* RGBA */
-} sab_sc_image;
+} fab_sc_image;
 
 typedef struct
 {
@@ -2447,100 +2448,100 @@ typedef struct
     unsigned fxstamp;           /* sea: the frame they were drawn, their rectangle */
     int fxc0, fxc1, fxr0, fxr1;
     float fp[16], finv[6];      /* the shader's parameters; debris: uv -> image px (inverse of fp[10..15]) */
-} sab_sc_piece;
+} fab_sc_piece;
 
-static void sab_fx_dry(sab_sc_piece *q);
+static void fab_fx_dry(fab_sc_piece *q);
 
 typedef struct
 {
     int layer, nfr, fps, frame;
     char *path;
-} sab_sc_anim;
+} fab_sc_anim;
 
 typedef struct
 {
     int owner, pad;
-    float off, ox, oy;          /* recycler motion; script offset (sab_scroll_offset) */
+    float off, ox, oy;          /* recycler motion; script offset (fab_scroll_offset) */
     char *path;
-} sab_sc_layer;
+} fab_sc_layer;
 
 typedef struct
 {
     int active, active0, margin, n;
-    int layer[SAB_SC_MAXV];
-    float v[SAB_SC_MAXV];
+    int layer[FAB_SC_MAXV];
+    float v[FAB_SC_MAXV];
     char *path;
-} sab_sc_rec;
+} fab_sc_rec;
 
-#define SAB_SC_MAXP 256
+#define FAB_SC_MAXP 256
 
 typedef struct
 {
     float x, y, z, a, t;
-} sab_sc_particle;
+} fab_sc_particle;
 
 typedef struct
 {
     int owner, depth, n;
     float x, y, z, d[3], u[3], v[3], radius, rate, life, speed, width, length, amin, amax, acc;
-    sab_sc_particle p[SAB_SC_MAXP];
-} sab_sc_emitter;
+    fab_sc_particle p[FAB_SC_MAXP];
+} fab_sc_emitter;
 
 static struct
 {
     char path[256];
     int nimg, nlayer, nrec, npiece, nemit, nanim, ok;
-    sab_sc_anim *anim;
+    fab_sc_anim *anim;
     float x0, top;              /* "level <x0> <top>": game x of column 0, y + z of row 0 */
     float time;                 /* seconds since the file was loaded (Unity _Time.y of the fx shaders) */
-    sab_sc_emitter *emit;
-    sab_sc_image *img;
-    sab_sc_layer *layer;
-    sab_sc_rec *rec;
-    sab_sc_piece *piece;
-} sab_sc;
+    fab_sc_emitter *emit;
+    fab_sc_image *img;
+    fab_sc_layer *layer;
+    fab_sc_rec *rec;
+    fab_sc_piece *piece;
+} fab_sc;
 
-static void sab_fx_free(void);
+static void fab_fx_free(void);
 
-static void sab_sc_free(void)
+static void fab_sc_free(void)
 {
     int i;
 
-    for(i = 0; i < sab_sc.nimg; i++)
+    for(i = 0; i < fab_sc.nimg; i++)
     {
-        free(sab_sc.img[i].px);
+        free(fab_sc.img[i].px);
     }
-    for(i = 0; i < sab_sc.nlayer; i++)
+    for(i = 0; i < fab_sc.nlayer; i++)
     {
-        free(sab_sc.layer[i].path);
+        free(fab_sc.layer[i].path);
     }
-    for(i = 0; i < sab_sc.nrec; i++)
+    for(i = 0; i < fab_sc.nrec; i++)
     {
-        free(sab_sc.rec[i].path);
+        free(fab_sc.rec[i].path);
     }
-    for(i = 0; i < sab_sc.npiece; i++)
+    for(i = 0; i < fab_sc.npiece; i++)
     {
-        free(sab_sc.piece[i].path);
-        free(sab_sc.piece[i].fr);
-        free(sab_sc.piece[i].fxdry);
-        free(sab_sc.piece[i].fxbuf);
+        free(fab_sc.piece[i].path);
+        free(fab_sc.piece[i].fr);
+        free(fab_sc.piece[i].fxdry);
+        free(fab_sc.piece[i].fxbuf);
     }
-    for(i = 0; i < sab_sc.nanim; i++)
+    for(i = 0; i < fab_sc.nanim; i++)
     {
-        free(sab_sc.anim[i].path);
+        free(fab_sc.anim[i].path);
     }
-    free(sab_sc.anim);
-    free(sab_sc.img);
-    free(sab_sc.layer);
-    free(sab_sc.rec);
-    free(sab_sc.piece);
-    free(sab_sc.emit);
-    memset(&sab_sc, 0, sizeof(sab_sc));
-    sab_fx_free();
+    free(fab_sc.anim);
+    free(fab_sc.img);
+    free(fab_sc.layer);
+    free(fab_sc.rec);
+    free(fab_sc.piece);
+    free(fab_sc.emit);
+    memset(&fab_sc, 0, sizeof(fab_sc));
+    fab_fx_free();
 }
 
 /* the quoted tail of a line ("<path>"), or "" */
-static char *sab_sc_quoted(const char *line)
+static char *fab_sc_quoted(const char *line)
 {
     const char *a = strchr(line, '"'), *b;
     char *r;
@@ -2555,37 +2556,37 @@ static char *sab_sc_quoted(const char *line)
     return r;
 }
 
-static void sab_sc_reset(void)
+static void fab_sc_reset(void)
 {
     int i;
 
-    for(i = 0; i < sab_sc.nlayer; i++)
+    for(i = 0; i < fab_sc.nlayer; i++)
     {
-        sab_sc.layer[i].off = 0;
-        sab_sc.layer[i].ox = 0;
-        sab_sc.layer[i].oy = 0;
+        fab_sc.layer[i].off = 0;
+        fab_sc.layer[i].ox = 0;
+        fab_sc.layer[i].oy = 0;
     }
-    for(i = 0; i < sab_sc.nrec; i++)
+    for(i = 0; i < fab_sc.nrec; i++)
     {
-        sab_sc.rec[i].active = sab_sc.rec[i].active0;
+        fab_sc.rec[i].active = fab_sc.rec[i].active0;
     }
-    for(i = 0; i < sab_sc.nemit; i++)
+    for(i = 0; i < fab_sc.nemit; i++)
     {
-        sab_sc.emit[i].n = 0;
-        sab_sc.emit[i].acc = 0;
+        fab_sc.emit[i].n = 0;
+        fab_sc.emit[i].acc = 0;
     }
-    for(i = 0; i < sab_sc.nanim; i++)
+    for(i = 0; i < fab_sc.nanim; i++)
     {
-        sab_sc.anim[i].frame = 0;
+        fab_sc.anim[i].frame = 0;
     }
-    sab_sc.time = 0;
+    fab_sc.time = 0;
 }
 
 /* an RGBA PNG of the pak */
-static int sab_sc_load_png(const char *file, sab_sc_image *im)
+static int fab_sc_load_png(const char *file, fab_sc_image *im)
 {
     size_t len;
-    char *buf = sab_read_file(file, &len);
+    char *buf = fab_read_file(file, &len);
     png_image pi;
 
     if(!buf)
@@ -2615,15 +2616,15 @@ static int sab_sc_load_png(const char *file, sab_sc_image *im)
     return 1;
 }
 
-static int sab_sc_parse(const char *path)
+static int fab_sc_parse(const char *path)
 {
     size_t len;
-    char *buf = sab_read_file(path, &len), *line, *next;
+    char *buf = fab_read_file(path, &len), *line, *next;
     int pass;
 
     if(!buf)
     {
-        printf("sab_scroll_load: cannot open %s\n", path);
+        printf("fab_scroll_load: cannot open %s\n", path);
         return 0;
     }
     for(pass = 0; pass < 2; pass++)
@@ -2652,7 +2653,7 @@ static int sab_sc_parse(const char *path)
             {
                 if(pass == 1)
                 {
-                    sscanf(line, "level %f %f", &sab_sc.x0, &sab_sc.top);
+                    sscanf(line, "level %f %f", &fab_sc.x0, &fab_sc.top);
                 }
             }
             else if(!strcmp(kw, "image"))
@@ -2669,11 +2670,11 @@ static int sab_sc_parse(const char *path)
                             ni = n + 1;
                         }
                     }
-                    else if(n >= 0 && n < sab_sc.nimg)
+                    else if(n >= 0 && n < fab_sc.nimg)
                     {
-                        if(!sab_sc_load_png(file, &sab_sc.img[n]))
+                        if(!fab_sc_load_png(file, &fab_sc.img[n]))
                         {
-                            printf("sab_scroll_load: cannot load %s\n", file);
+                            printf("fab_scroll_load: cannot load %s\n", file);
                         }
                     }
                 }
@@ -2682,10 +2683,10 @@ static int sab_sc_parse(const char *path)
             {
                 if(pass == 1)
                 {
-                    sab_sc_layer *l = &sab_sc.layer[nl];
+                    fab_sc_layer *l = &fab_sc.layer[nl];
 
                     sscanf(line, "layer %*d %d %d", &l->owner, &l->pad);
-                    l->path = sab_sc_quoted(line);
+                    l->path = fab_sc_quoted(line);
                 }
                 nl++;
             }
@@ -2693,22 +2694,22 @@ static int sab_sc_parse(const char *path)
             {
                 if(pass == 1)
                 {
-                    sab_sc_rec *r = &sab_sc.rec[nr];
+                    fab_sc_rec *r = &fab_sc.rec[nr];
                     char *p = line;
                     int k, used;
 
                     sscanf(p, "recycler %*d %d %d %d%n", &r->active0, &r->margin, &r->n, &used);
                     p += used;
-                    if(r->n > SAB_SC_MAXV)
+                    if(r->n > FAB_SC_MAXV)
                     {
-                        r->n = SAB_SC_MAXV;
+                        r->n = FAB_SC_MAXV;
                     }
                     for(k = 0; k < r->n; k++)
                     {
                         sscanf(p, "%d %f%n", &r->layer[k], &r->v[k], &used);
                         p += used;
                     }
-                    r->path = sab_sc_quoted(line);
+                    r->path = fab_sc_quoted(line);
                 }
                 nr++;
             }
@@ -2716,7 +2717,7 @@ static int sab_sc_parse(const char *path)
             {
                 if(pass == 1)
                 {
-                    sab_sc_emitter *e = &sab_sc.emit[ne];
+                    fab_sc_emitter *e = &fab_sc.emit[ne];
 
                     sscanf(line, "emitter %d %f %f %f %d %f %f %f %f %f %f %f %f %f %f %f %f %f %f %f %f %f",
                            &e->owner, &e->x, &e->y, &e->z, &e->depth, &e->d[0], &e->d[1], &e->d[2], &e->u[0],
@@ -2729,14 +2730,14 @@ static int sab_sc_parse(const char *path)
             {
                 if(pass == 1)
                 {
-                    sab_sc_piece *q = &sab_sc.piece[np];
+                    fab_sc_piece *q = &fab_sc.piece[np];
                     int order;
 
                     q->alpha = 1;
                     q->anim = -1;
                     sscanf(line, "piece %d %d %d %d %d %d %d %d %f %f %d %f", &q->layer, &q->img, &q->col, &q->row,
                            &q->depth, &q->blend, &order, &q->group, &q->x0, &q->hw, &q->on, &q->alpha);
-                    q->path = sab_sc_quoted(line);
+                    q->path = fab_sc_quoted(line);
                 }
                 np++;
             }
@@ -2745,7 +2746,7 @@ static int sab_sc_parse(const char *path)
                 /* fx <kind> <second image> <p0> ... : the previous piece is drawn by a native shader */
                 if(pass == 1 && np > 0)
                 {
-                    sab_sc_piece *q = &sab_sc.piece[np - 1];
+                    fab_sc_piece *q = &fab_sc.piece[np - 1];
                     char *p = line;
                     int k, used;
 
@@ -2769,17 +2770,17 @@ static int sab_sc_parse(const char *path)
 
                 if(pass == 1 && sscanf(line, "uv %f", &sp) == 1)
                 {
-                    char *path = sab_sc_quoted(line);
+                    char *path = fab_sc_quoted(line);
                     size_t ln = strlen(path);
                     int k;
 
                     for(k = 0; k < np; k++)
                     {
-                        const char *pp = sab_sc.piece[k].path;
+                        const char *pp = fab_sc.piece[k].path;
 
                         if(pp && !strncmp(pp, path, ln) && (pp[ln] == 0 || pp[ln] == '/'))
                         {
-                            sab_sc.piece[k].uspeed = sp;
+                            fab_sc.piece[k].uspeed = sp;
                         }
                     }
                     free(path);
@@ -2789,10 +2790,10 @@ static int sab_sc_parse(const char *path)
             {
                 if(pass == 1)
                 {
-                    sab_sc_anim *an = &sab_sc.anim[na];
+                    fab_sc_anim *an = &fab_sc.anim[na];
 
                     sscanf(line, "anim %*d %d %d %d", &an->layer, &an->nfr, &an->fps);
-                    an->path = sab_sc_quoted(line);
+                    an->path = fab_sc_quoted(line);
                 }
                 na++;
             }
@@ -2800,7 +2801,7 @@ static int sab_sc_parse(const char *path)
             {
                 if(pass == 1)
                 {
-                    sab_sc_piece *q = &sab_sc.piece[np];
+                    fab_sc_piece *q = &fab_sc.piece[np];
                     int order, used, k;
                     char *p = line, tok[64];
 
@@ -2814,7 +2815,7 @@ static int sab_sc_parse(const char *path)
                     }
                     q->nfr = 0;
                     q->fr = NULL;
-                    q->path = sab_sc_quoted(line);
+                    q->path = fab_sc_quoted(line);
                     /* frames up to the quoted path */
                     for(k = 0; sscanf(p, " %63s%n", tok, &used) == 1 && tok[0] != '"'; k++)
                     {
@@ -2841,46 +2842,46 @@ static int sab_sc_parse(const char *path)
         free(copy);
         if(pass == 0)
         {
-            sab_sc.nimg = ni;
-            sab_sc.nlayer = nl;
-            sab_sc.nrec = nr;
-            sab_sc.npiece = np;
-            sab_sc.nemit = ne;
-            sab_sc.emit = calloc(ne ? ne : 1, sizeof(*sab_sc.emit));
-            sab_sc.nanim = na;
-            sab_sc.anim = calloc(na ? na : 1, sizeof(*sab_sc.anim));
-            sab_sc.img = calloc(ni ? ni : 1, sizeof(*sab_sc.img));
-            sab_sc.layer = calloc(nl ? nl : 1, sizeof(*sab_sc.layer));
-            sab_sc.rec = calloc(nr ? nr : 1, sizeof(*sab_sc.rec));
-            sab_sc.piece = calloc(np ? np : 1, sizeof(*sab_sc.piece));
+            fab_sc.nimg = ni;
+            fab_sc.nlayer = nl;
+            fab_sc.nrec = nr;
+            fab_sc.npiece = np;
+            fab_sc.nemit = ne;
+            fab_sc.emit = calloc(ne ? ne : 1, sizeof(*fab_sc.emit));
+            fab_sc.nanim = na;
+            fab_sc.anim = calloc(na ? na : 1, sizeof(*fab_sc.anim));
+            fab_sc.img = calloc(ni ? ni : 1, sizeof(*fab_sc.img));
+            fab_sc.layer = calloc(nl ? nl : 1, sizeof(*fab_sc.layer));
+            fab_sc.rec = calloc(nr ? nr : 1, sizeof(*fab_sc.rec));
+            fab_sc.piece = calloc(np ? np : 1, sizeof(*fab_sc.piece));
         }
     }
     free(buf);
     {
         int i;
 
-        for(i = 0; i < sab_sc.npiece; i++)
+        for(i = 0; i < fab_sc.npiece; i++)
         {
-            sab_sc_piece *q = &sab_sc.piece[i];
-            sab_sc_image *im = (q->img >= 0 && q->img < sab_sc.nimg) ? &sab_sc.img[q->img] : NULL;
+            fab_sc_piece *q = &fab_sc.piece[i];
+            fab_sc_image *im = (q->img >= 0 && q->img < fab_sc.nimg) ? &fab_sc.img[q->img] : NULL;
 
             q->alpha0 = q->alpha;
             if(q->fr)
             {
                 int k;
 
-                q->layer = sab_sc.anim[q->anim].layer;
+                q->layer = fab_sc.anim[q->anim].layer;
                 for(k = 0; k < q->nfr; k++)
                 {
                     int n = q->fr[k * 3];
 
-                    if(n >= 0 && (n >= sab_sc.nimg || !sab_sc.img[n].px))
+                    if(n >= 0 && (n >= fab_sc.nimg || !fab_sc.img[n].px))
                     {
                         q->fr[k * 3] = -1;
                     }
                 }
             }
-            if(q->layer < 0 || q->layer >= sab_sc.nlayer)
+            if(q->layer < 0 || q->layer >= fab_sc.nlayer)
             {
                 q->layer = 0;
             }
@@ -2891,7 +2892,7 @@ static int sab_sc_parse(const char *path)
             }
             q->w = im ? im->w : 0;
             q->h = im ? im->h : 0;
-            if(q->fx && (q->fxaux < 0 || q->fxaux >= sab_sc.nimg || !sab_sc.img[q->fxaux].px))
+            if(q->fx && (q->fxaux < 0 || q->fxaux >= fab_sc.nimg || !fab_sc.img[q->fxaux].px))
             {
                 q->fx = 0;
             }
@@ -2900,8 +2901,8 @@ static int sab_sc_parse(const char *path)
                 /* the sky: fp[1], fp[2] the images of _Day and _Sun */
                 int di = (int)q->fp[1], si = (int)q->fp[2];
 
-                if(di < 0 || di >= sab_sc.nimg || !sab_sc.img[di].px || si < 0 || si >= sab_sc.nimg
-                   || !sab_sc.img[si].px)
+                if(di < 0 || di >= fab_sc.nimg || !fab_sc.img[di].px || si < 0 || si >= fab_sc.nimg
+                   || !fab_sc.img[si].px)
                 {
                     q->fx = 0;
                 }
@@ -2927,31 +2928,31 @@ static int sab_sc_parse(const char *path)
                     q->finv[3] = -d / det;
                     q->finv[4] = a / det;
                     q->finv[5] = (c * d - a * f) / det;
-                    sab_fx_dry(q);
+                    fab_fx_dry(q);
                 }
             }
         }
     }
-    strncpy(sab_sc.path, path, sizeof(sab_sc.path) - 1);
-    sab_sc.ok = 1;
+    strncpy(fab_sc.path, path, sizeof(fab_sc.path) - 1);
+    fab_sc.ok = 1;
     return 1;
 }
 
 /* sprite queue callback: the piece's image at (x, y) of a 32-bit screen */
-static void sab_sc_blit(s_screen *scr, int x, int y, void *arg)
+static void fab_sc_blit(s_screen *scr, int x, int y, void *arg)
 {
-    sab_sc_piece *q = (sab_sc_piece *)arg;
-    sab_sc_image *im;
+    fab_sc_piece *q = (fab_sc_piece *)arg;
+    fab_sc_image *im;
     int i, j, x0, y0, x1, y1;
 
-    if(!scr || scr->pixelformat != PIXEL_32 || q->img < 0 || q->img >= sab_sc.nimg)
+    if(!scr || scr->pixelformat != PIXEL_32 || q->img < 0 || q->img >= fab_sc.nimg)
     {
         return;
     }
-    im = &sab_sc.img[q->img];
+    im = &fab_sc.img[q->img];
     if(!im->px)
     {
-        fprintf(stderr, "sab_sc_blit: image %d not loaded (%s)\n", q->img, q->path);
+        fprintf(stderr, "fab_sc_blit: image %d not loaded (%s)\n", q->img, q->path);
         return;
     }
     x0 = x < 0 ? 0 : x;
@@ -3028,10 +3029,10 @@ static void sab_sc_blit(s_screen *scr, int x, int y, void *arg)
 /* ------------------------------------------------------------ fx pieces
    Native ports of two pixel shaders of a third-party game, written from
    their compiled code (DXBC -> SPIR-V -> GLSL); uniform names kept. Point
-   sampling, Unity uv (v up), _Time.y = sab_sc.time.
+   sampling, Unity uv (v up), _Time.y = fab_sc.time.
 
    1 animated sea: the piece's image is the tile (_MainTex, repeat), the
-     second image the _AnimTex (repeat); fp[0] = _Scroll (sab_scroll_fx);
+     second image the _AnimTex (repeat); fp[0] = _Scroll (fab_scroll_fx);
      opaque. The screen x of the pixel (ComputeScreenPos) is used too.
    2 floating debris: the piece's image is the sprite (_MainTex), the
      second its _AnimTex region (same size, clamped); fp[0] _waveAmp,
@@ -3041,44 +3042,44 @@ static void sab_sc_blit(s_screen *scr, int x, int y, void *arg)
 
 /* cos / sin from a table (4096 steps a turn, linear): the shaders' trigonometry
    is most of their cost */
-#define SAB_FX_TRIG 4096
-static float sab_fx_tab[SAB_FX_TRIG + 1];
-static int sab_fx_tab_ok;
+#define FAB_FX_TRIG 4096
+static float fab_fx_tab[FAB_FX_TRIG + 1];
+static int fab_fx_tab_ok;
 
 /* floor of a float in int range (no libm call) */
-static int sab_fx_floor(float x)
+static int fab_fx_floor(float x)
 {
     int i = (int)x;
 
     return i - (x < (float)i);
 }
 
-static float sab_fx_cos(float x)
+static float fab_fx_cos(float x)
 {
-    float t = x * (SAB_FX_TRIG / 6.28318530718f), f;
+    float t = x * (FAB_FX_TRIG / 6.28318530718f), f;
     int i;
 
-    if(!sab_fx_tab_ok)
+    if(!fab_fx_tab_ok)
     {
-        for(i = 0; i <= SAB_FX_TRIG; i++)
+        for(i = 0; i <= FAB_FX_TRIG; i++)
         {
-            sab_fx_tab[i] = (float)cos(i * 6.283185307179586 / SAB_FX_TRIG);
+            fab_fx_tab[i] = (float)cos(i * 6.283185307179586 / FAB_FX_TRIG);
         }
-        sab_fx_tab_ok = 1;
+        fab_fx_tab_ok = 1;
     }
     i = (int)t;
     i -= t < (float)i;
     f = t - (float)i;
-    i &= SAB_FX_TRIG - 1;
-    return sab_fx_tab[i] + (sab_fx_tab[i + 1] - sab_fx_tab[i]) * f;
+    i &= FAB_FX_TRIG - 1;
+    return fab_fx_tab[i] + (fab_fx_tab[i + 1] - fab_fx_tab[i]) * f;
 }
 
-static float sab_fx_sin(float x)
+static float fab_fx_sin(float x)
 {
-    return sab_fx_cos(x - 1.57079632679f);
+    return fab_fx_cos(x - 1.57079632679f);
 }
 
-static void sab_fx_texel(const sab_sc_image *im, int x, int y, float *c)
+static void fab_fx_texel(const fab_sc_image *im, int x, int y, float *c)
 {
     const unsigned char *p = im->px + ((size_t)y * im->w + x) * 4;
 
@@ -3089,21 +3090,21 @@ static void sab_fx_texel(const sab_sc_image *im, int x, int y, float *c)
 }
 
 /* clamp, point; image px */
-static void sab_fx_clamp(const sab_sc_image *im, float ix, float iy, float *c)
+static void fab_fx_clamp(const fab_sc_image *im, float ix, float iy, float *c)
 {
-    int x = sab_fx_floor(ix), y = sab_fx_floor(iy);
+    int x = fab_fx_floor(ix), y = fab_fx_floor(iy);
 
     x = x < 0 ? 0 : (x >= im->w ? im->w - 1 : x);
     y = y < 0 ? 0 : (y >= im->h ? im->h - 1 : y);
-    sab_fx_texel(im, x, y, c);
+    fab_fx_texel(im, x, y, c);
 }
 
-static int sab_fx_clampi(int v)
+static int fab_fx_clampi(int v)
 {
     return v > 255 ? 255 : v;
 }
 
-static float sab_fx_sat(float v)
+static float fab_fx_sat(float v)
 {
     return v < 0 ? 0 : (v > 1 ? 1 : v);
 }
@@ -3113,32 +3114,32 @@ static float sab_fx_sat(float v)
 typedef struct
 {
     int img, aux, w, h;
-    float *v;                   /* SAB_FX_SEAN floats a texel */
-} sab_fx_seacache;
+    float *v;                   /* FAB_FX_SEAN floats a texel */
+} fab_fx_seacache;
 
-#define SAB_FX_SEAN 16
-static sab_fx_seacache sab_fx_seac[4];
+#define FAB_FX_SEAN 16
+static fab_fx_seacache fab_fx_seac[4];
 
-static void sab_fx_free(void)
+static void fab_fx_free(void)
 {
     int i;
 
     for(i = 0; i < 4; i++)
     {
-        free(sab_fx_seac[i].v);
+        free(fab_fx_seac[i].v);
     }
-    memset(sab_fx_seac, 0, sizeof(sab_fx_seac));
+    memset(fab_fx_seac, 0, sizeof(fab_fx_seac));
 }
 
-static const float *sab_fx_seatab(const sab_sc_piece *q)
+static const float *fab_fx_seatab(const fab_sc_piece *q)
 {
-    const sab_sc_image *mt = &sab_sc.img[q->img], *at = &sab_sc.img[q->fxaux];
-    sab_fx_seacache *c;
+    const fab_sc_image *mt = &fab_sc.img[q->img], *at = &fab_sc.img[q->fxaux];
+    fab_fx_seacache *c;
     int i, x, y;
 
     for(i = 0; i < 4; i++)
     {
-        c = &sab_fx_seac[i];
+        c = &fab_fx_seac[i];
         if(c->v && c->img == q->img && c->aux == q->fxaux)
         {
             return c->v;
@@ -3148,15 +3149,15 @@ static const float *sab_fx_seatab(const sab_sc_piece *q)
     {
         return NULL;
     }
-    for(i = 0; i < 4 && sab_fx_seac[i].v; i++)
+    for(i = 0; i < 4 && fab_fx_seac[i].v; i++)
     {
     }
     if(i == 4)
     {
         return NULL;
     }
-    c = &sab_fx_seac[i];
-    c->v = malloc(sizeof(float) * SAB_FX_SEAN * mt->w * mt->h);
+    c = &fab_fx_seac[i];
+    c->v = malloc(sizeof(float) * FAB_FX_SEAN * mt->w * mt->h);
     if(!c->v)
     {
         return NULL;
@@ -3169,11 +3170,11 @@ static const float *sab_fx_seatab(const sab_sc_piece *q)
     {
         for(x = 0; x < mt->w; x++)
         {
-            float *v = c->v + ((size_t)y * mt->w + x) * SAB_FX_SEAN, a[4], m[4];
+            float *v = c->v + ((size_t)y * mt->w + x) * FAB_FX_SEAN, a[4], m[4];
             float u = (x + 0.5f) / mt->w, vv = 1.0f - (y + 0.5f) / mt->h, qq;
 
-            sab_fx_texel(at, x, y, a);
-            sab_fx_texel(mt, x, y, m);
+            fab_fx_texel(at, x, y, a);
+            fab_fx_texel(mt, x, y, m);
             /* as the first sample (a, at the pixel's own uv) */
             v[0] = (float)cos(23 * u * a[0]);
             v[1] = (float)sin(23 * u * a[0]);
@@ -3205,11 +3206,11 @@ static const float *sab_fx_seatab(const sab_sc_piece *q)
 }
 
 /* the sea at the piece's pixel (lx, ly); tc: cos / sin of 0.5 t and 2 t */
-static void sab_fx_sea(const sab_sc_piece *q, const float *tab, int lx, int ly, float sx, const float *tc, float *o)
+static void fab_fx_sea(const fab_sc_piece *q, const float *tab, int lx, int ly, float sx, const float *tc, float *o)
 {
-    const sab_sc_image *mt = &sab_sc.img[q->img];
-    const float *a = tab + ((size_t)ly * mt->w + lx) * SAB_FX_SEAN, *b;
-    float t = sab_sc.time, u = (lx + 0.5f) / mt->w, v = 1.0f - (ly + 0.5f) / mt->h;
+    const fab_sc_image *mt = &fab_sc.img[q->img];
+    const float *a = tab + ((size_t)ly * mt->w + lx) * FAB_FX_SEAN, *b;
+    float t = fab_sc.time, u = (lx + 0.5f) / mt->w, v = 1.0f - (ly + 0.5f) / mt->h;
     float w0, w2, u2, v2, r0w, c1, s, r3, x, m, g, k;
     int tx, ty;
 
@@ -3221,8 +3222,8 @@ static void sab_fx_sea(const sab_sc_piece *q, const float *tab, int lx, int ly, 
     r0w = 2 * (v2 - 0.5f);
     u2 += q->fp[0] * 5 * (1 - v);
     /* the texel at (u2, v2), repeat */
-    tx = sab_fx_floor(u2 * mt->w);
-    ty = mt->h - 1 - sab_fx_floor(v2 * mt->h);
+    tx = fab_fx_floor(u2 * mt->w);
+    ty = mt->h - 1 - fab_fx_floor(v2 * mt->h);
     while(tx < 0)
     {
         tx += mt->w;
@@ -3239,7 +3240,7 @@ static void sab_fx_sea(const sab_sc_piece *q, const float *tab, int lx, int ly, 
     {
         ty -= mt->h;
     }
-    b = tab + ((size_t)ty * mt->w + tx) * SAB_FX_SEAN;
+    b = tab + ((size_t)ty * mt->w + tx) * FAB_FX_SEAN;
     /* sin (2 t - B) */
     s = tc[3] * b[5] - tc[2] * b[6];
     r3 = b[7] * s;
@@ -3247,30 +3248,30 @@ static void sab_fx_sea(const sab_sc_piece *q, const float *tab, int lx, int ly, 
     if(r3 > 0)
     {
         /* the sparkle (m = 0 when r3 <= 0) */
-        c1 = sab_fx_cos(100 * v2 * (v2 + sab_fx_sin(2 * u2)) + t);
+        c1 = fab_fx_cos(100 * v2 * (v2 + fab_fx_sin(2 * u2)) + t);
         x = (c1 * (1 - v2) + w0 * (4 + r3)) * (0.2f + (0.5f - sx));
         x *= x;
-        m = sab_fx_sat(r3 * (1 - sab_fx_sat(x * 100 + r0w)));
-        k = (float)sab_fx_floor(v2 * m * s * b[8] * 80);
+        m = fab_fx_sat(r3 * (1 - fab_fx_sat(x * 100 + r0w)));
+        k = (float)fab_fx_floor(v2 * m * s * b[8] * 80);
     }
     g = 0;
     if(b[10] != 0)
     {
-        g = sab_fx_cos(2 * t - 10 * v2 - b[9]) * 0.5f;
+        g = fab_fx_cos(2 * t - 10 * v2 - b[9]) * 0.5f;
         g = (g < 0 ? 0 : g) * b[10];
         g = g * g * b[11];
     }
-    o[0] = sab_fx_sat(b[12] + g + 0.01f + v2 * k * 0.0375f);
-    o[1] = sab_fx_sat(b[13] + g + 0.1f + v2 * k * 0.0875f);
-    o[2] = sab_fx_sat(b[14] + g + 0.05f - v2 * k / 8 * 0.02f);
-    o[3] = sab_fx_sat(b[15]);
+    o[0] = fab_fx_sat(b[12] + g + 0.01f + v2 * k * 0.0375f);
+    o[1] = fab_fx_sat(b[13] + g + 0.1f + v2 * k * 0.0875f);
+    o[2] = fab_fx_sat(b[14] + g + 0.05f - v2 * k / 8 * 0.02f);
+    o[3] = fab_fx_sat(b[15]);
 }
 
-static void sab_fx_debris(const sab_sc_piece *q, float lx, float ly, float *o)
+static void fab_fx_debris(const fab_sc_piece *q, float lx, float ly, float *o)
 {
-    const sab_sc_image *mt = &sab_sc.img[q->img], *at = &sab_sc.img[q->fxaux];
+    const fab_sc_image *mt = &fab_sc.img[q->img], *at = &fab_sc.img[q->fxaux];
     const float *f = q->fp, *iv = q->finv;
-    float t = sab_sc.time, ix, iy, u, v, ow, du, b[4], c[4], al, h, g2, a;
+    float t = fab_sc.time, ix, iy, u, v, ow, du, b[4], c[4], al, h, g2, a;
 
     ix = f[4] * (lx + 0.5f) + f[5] * (ly + 0.5f) + f[6];
     iy = f[7] * (lx + 0.5f) + f[8] * (ly + 0.5f) + f[9];
@@ -3282,7 +3283,7 @@ static void sab_fx_debris(const sab_sc_piece *q, float lx, float ly, float *o)
     if(q->fxdry && q->fxdry[(int)iy * mt->w + (int)ix] == 1)
     {
         /* above the water (no _AnimTex texel within the wobble): B = 0, the sprite's own texel */
-        sab_fx_texel(mt, (int)ix, (int)iy, c);
+        fab_fx_texel(mt, (int)ix, (int)iy, c);
         o[0] = c[0] * c[3] * c[3];
         o[1] = c[1] * c[3] * c[3];
         o[2] = c[2] * c[3] * c[3];
@@ -3291,28 +3292,28 @@ static void sab_fx_debris(const sab_sc_piece *q, float lx, float ly, float *o)
     }
     u = f[10] * ix + f[11] * iy + f[12];
     v = f[13] * ix + f[14] * iy + f[15];
-    ow = f[0] * sab_fx_cos(v * f[1] * (100 + 10 * t)) * 0.01f;
-    sab_fx_clamp(at, iv[0] * (u + ow) + iv[1] * v + iv[2], iv[3] * (u + ow) + iv[4] * v + iv[5], b);
-    du = b[0] * (1 - b[1]) * sab_fx_sin(v * b[2] + b[1]) * sab_fx_cos(b[2] * v * (1260 + 10 * t)) * 0.066f;
-    sab_fx_clamp(mt, iv[0] * (u + du) + iv[1] * v + iv[2], iv[3] * (u + du) + iv[4] * v + iv[5], c);
+    ow = f[0] * fab_fx_cos(v * f[1] * (100 + 10 * t)) * 0.01f;
+    fab_fx_clamp(at, iv[0] * (u + ow) + iv[1] * v + iv[2], iv[3] * (u + ow) + iv[4] * v + iv[5], b);
+    du = b[0] * (1 - b[1]) * fab_fx_sin(v * b[2] + b[1]) * fab_fx_cos(b[2] * v * (1260 + 10 * t)) * 0.066f;
+    fab_fx_clamp(mt, iv[0] * (u + du) + iv[1] * v + iv[2], iv[3] * (u + du) + iv[4] * v + iv[5], c);
     al = c[3] - b[0] * 0.5f * (2 - b[1]);
-    h = sab_fx_cos((b[2] + b[1]) * (300 + t));
+    h = fab_fx_cos((b[2] + b[1]) * (300 + t));
     g2 = b[1] * b[1];
     h = (h < 0 ? 0 : h) * g2 * g2 * g2;
     a = al + h;
-    o[0] = sab_fx_sat((c[0] + h) * a * c[3]);
-    o[1] = sab_fx_sat((c[1] + h) * a * c[3]);
-    o[2] = sab_fx_sat((c[2] + h) * a * c[3]);
-    o[3] = sab_fx_sat(a * a * c[3]);
+    o[0] = fab_fx_sat((c[0] + h) * a * c[3]);
+    o[1] = fab_fx_sat((c[1] + h) * a * c[3]);
+    o[2] = fab_fx_sat((c[2] + h) * a * c[3]);
+    o[3] = fab_fx_sat(a * a * c[3]);
 }
 
 
 /* debris: the image pixels where the shader reduces to the sprite (the
    _AnimTex is 0 at every texel the wobble can reach: B = 0, no displacement,
    no foam), for a plain copy */
-static void sab_fx_dry(sab_sc_piece *q)
+static void fab_fx_dry(fab_sc_piece *q)
 {
-    const sab_sc_image *mt = &sab_sc.img[q->img], *at = &sab_sc.img[q->fxaux];
+    const fab_sc_image *mt = &fab_sc.img[q->img], *at = &fab_sc.img[q->fxaux];
     float ua = q->fp[10], ub = q->fp[11];
     int r, x, y, k;
 
@@ -3355,29 +3356,29 @@ static void sab_fx_dry(sab_sc_piece *q)
 
 /* the sea's cost: the fx pieces are drawn every other frame from a cache
    (piece-local: the debris keep bobbing) when the sea takes over
-   SAB_FX_SLOW_MS a frame (a slow device; the shaders' terms move slowly) */
-#define SAB_FX_SLOW_MS 5.0
-static unsigned sab_fx_frame;
-static int sab_fx_slow;
-static double sab_fx_cost, sab_fx_cost_frame;
-static unsigned sab_fx_cost_at;
+   FAB_FX_SLOW_MS a frame (a slow device; the shaders' terms move slowly) */
+#define FAB_FX_SLOW_MS 5.0
+static unsigned fab_fx_frame;
+static int fab_fx_slow;
+static double fab_fx_cost, fab_fx_cost_frame;
+static unsigned fab_fx_cost_at;
 
 /* a texel of an RGBA image at Unity uv (v up): point or bilinear, repeat or clamp */
-static void sab_fx_tex(const sab_sc_image *im, float u, float v, int bil, int rep, float *o)
+static void fab_fx_tex(const fab_sc_image *im, float u, float v, int bil, int rep, float *o)
 {
     float x = u * im->w - 0.5f, y = (1 - v) * im->h - 0.5f, fx, fy, w[4];
     int ix[2], iy[2], k, c;
 
     if(!bil)
     {
-        ix[0] = sab_fx_floor(x + 0.5f);
-        iy[0] = sab_fx_floor(y + 0.5f);
+        ix[0] = fab_fx_floor(x + 0.5f);
+        iy[0] = fab_fx_floor(y + 0.5f);
         fx = fy = 0;
     }
     else
     {
-        ix[0] = sab_fx_floor(x);
-        iy[0] = sab_fx_floor(y);
+        ix[0] = fab_fx_floor(x);
+        iy[0] = fab_fx_floor(y);
         fx = x - ix[0];
         fy = y - iy[0];
     }
@@ -3414,10 +3415,10 @@ static void sab_fx_tex(const sab_sc_image *im, float u, float v, int bil, int re
    repeat), the second image _Moon (point, clamp), fp[1] the image of _Day
    (bilinear, repeat), fp[2] of _Sun (bilinear, clamp), fp[0] = _Dawn.
    Rendered into the piece's cache when _Dawn changes. */
-static void sab_fx_sky_render(sab_sc_piece *q)
+static void fab_fx_sky_render(fab_sc_piece *q)
 {
-    const sab_sc_image *mt = &sab_sc.img[q->img], *mo = &sab_sc.img[q->fxaux], *dy = &sab_sc.img[(int)q->fp[1]],
-                       *sn = &sab_sc.img[(int)q->fp[2]];
+    const fab_sc_image *mt = &fab_sc.img[q->img], *mo = &fab_sc.img[q->fxaux], *dy = &fab_sc.img[(int)q->fp[1]],
+                       *sn = &fab_sc.img[(int)q->fp[2]];
     float d = q->fp[0], S[4], Mo[4], Dy[4], N[4], r1[4], r2[4], R2[4], r0[4];
     int i, j, c;
 
@@ -3430,7 +3431,7 @@ static void sab_fx_sky_render(sab_sc_piece *q)
             float u = (i + 0.5f) / q->w, w, a2, y0, qq, k, ax, t;
             unsigned char *o = q->fxbuf + ((size_t)j * q->w + i) * 3;
 
-            sab_fx_tex(sn, (u + 0.4f * d * d - 0.3f) * (d + 0.9f) - (d - 0.1f) * 0.5f,
+            fab_fx_tex(sn, (u + 0.4f * d * d - 0.3f) * (d + 0.9f) - (d - 0.1f) * 0.5f,
                        (v + 0.8f - 1.5f * d) * (d + 0.9f) - (d - 0.1f) * 0.5f, 1, 0, S);
             w = S[3] * fabsf(2 - d) * (1 - d);
             a2 = S[3] * S[3];
@@ -3438,7 +3439,7 @@ static void sab_fx_sky_render(sab_sc_piece *q)
             r2[1] = (S[1] - w * 0.5f) * a2 * S[3];
             r2[2] = (S[2] - w * 0.5f) * a2 * S[3];
             r2[3] = S[3] * S[3] * S[3];
-            sab_fx_tex(dy, u, v, 1, 1, Mo);
+            fab_fx_tex(dy, u, v, 1, 1, Mo);
             Mo[1] += (1 - d) * 0.5f * (1 - v);
             Mo[0] += (1 - d) * (1 - v);
             r1[0] = r2[0] * 4 + Mo[0];
@@ -3447,12 +3448,12 @@ static void sab_fx_sky_render(sab_sc_piece *q)
             y0 = (0.4f * d * d - 0.1f) * (0.4f + u);
             y0 = 2 * y0 * y0 * y0;
             qq = 2 - y0 * y0;
-            sab_fx_tex(mo, u + 0.5f * d, v - (10 * u + 2) * d, 0, 0, Dy);
+            fab_fx_tex(mo, u + 0.5f * d, v - (10 * u + 2) * d, 0, 0, Dy);
             k = Dy[2] * 6;
             k = k < 0 ? 0 : (k > 2 ? 2 : k);
             k -= 50 * d;
             k = (k < 0 ? 0 : (k > 1 ? 1 : k)) * Dy[3];
-            sab_fx_tex(mt, u + 0.4f * d, v, 0, 1, N);
+            fab_fx_tex(mt, u + 0.4f * d, v, 0, 1, N);
             for(c = 0; c < 3; c++)
             {
                 R2[c] = k * (Dy[c] - N[c]) + N[c];
@@ -3473,7 +3474,7 @@ static void sab_fx_sky_render(sab_sc_piece *q)
     q->fp[15] = d;
 }
 
-static void sab_fx_sky(s_screen *scr, int x, int y, sab_sc_piece *q)
+static void fab_fx_sky(s_screen *scr, int x, int y, fab_sc_piece *q)
 {
     int i, j, x0 = x < 0 ? 0 : x, y0 = y < 0 ? 0 : y;
     int x1 = x + q->w > scr->width ? scr->width : x + q->w, y1 = y + q->h > scr->height ? scr->height : y + q->h;
@@ -3490,7 +3491,7 @@ static void sab_fx_sky(s_screen *scr, int x, int y, sab_sc_piece *q)
     }
     if(q->fp[15] != q->fp[0])
     {
-        sab_fx_sky_render(q);
+        fab_fx_sky_render(q);
     }
     if(!a)
     {
@@ -3520,25 +3521,25 @@ static void sab_fx_sky(s_screen *scr, int x, int y, sab_sc_piece *q)
 }
 
 /* sprite queue callback: a piece drawn by its native shader at (x, y) */
-static void sab_sc_fx(s_screen *scr, int x, int y, void *arg)
+static void fab_sc_fx(s_screen *scr, int x, int y, void *arg)
 {
-    sab_sc_piece *q = (sab_sc_piece *)arg;
+    fab_sc_piece *q = (fab_sc_piece *)arg;
     int i, j, x0, y0, x1, y1;
-    float o[4], pa = q->alpha, tc[4], t = sab_sc.time;
+    float o[4], pa = q->alpha, tc[4], t = fab_sc.time;
     const float *tab = NULL;
-    const sab_sc_image *mt;
+    const fab_sc_image *mt;
     double t0 = 0;
 
-    if(!scr || scr->pixelformat != PIXEL_32 || q->img < 0 || q->img >= sab_sc.nimg || !sab_sc.img[q->img].px)
+    if(!scr || scr->pixelformat != PIXEL_32 || q->img < 0 || q->img >= fab_sc.nimg || !fab_sc.img[q->img].px)
     {
         return;
     }
     if(q->fx == 3)
     {
-        sab_fx_sky(scr, x, y, q);
+        fab_fx_sky(scr, x, y, q);
         return;
     }
-    mt = &sab_sc.img[q->img];
+    mt = &fab_sc.img[q->img];
     x0 = x < 0 ? 0 : x;
     y0 = y < 0 ? 0 : y;
     x1 = x + q->w > scr->width ? scr->width : x + q->w;
@@ -3550,7 +3551,7 @@ static void sab_sc_fx(s_screen *scr, int x, int y, void *arg)
         {
             q->fxbuf = calloc((size_t)q->w * q->h, 3);
         }
-        if(sab_fx_slow && q->fxbuf && q->fxstamp + 1 == sab_fx_frame && x0 - x >= q->fxc0 && x1 - x <= q->fxc1
+        if(fab_fx_slow && q->fxbuf && q->fxstamp + 1 == fab_fx_frame && x0 - x >= q->fxc0 && x1 - x <= q->fxc1
            && y0 - y >= q->fxr0 && y1 - y <= q->fxr1 && pa >= 1)
         {
             for(j = y0; j < y1; j++)
@@ -3567,16 +3568,16 @@ static void sab_sc_fx(s_screen *scr, int x, int y, void *arg)
             }
             return;
         }
-        tab = sab_fx_seatab(q);
+        tab = fab_fx_seatab(q);
         if(!tab)
         {
             return;
         }
-        t0 = sab_now();
-        tc[0] = sab_fx_cos(0.5f * t);
-        tc[1] = sab_fx_sin(0.5f * t);
-        tc[2] = sab_fx_cos(2 * t);
-        tc[3] = sab_fx_sin(2 * t);
+        t0 = fab_now();
+        tc[0] = fab_fx_cos(0.5f * t);
+        tc[1] = fab_fx_sin(0.5f * t);
+        tc[2] = fab_fx_cos(2 * t);
+        tc[3] = fab_fx_sin(2 * t);
         for(j = y0; j < y1; j++)
         {
             unsigned char *d = (unsigned char *)scr->data + ((size_t)j * scr->width + x0) * 4;
@@ -3586,7 +3587,7 @@ static void sab_sc_fx(s_screen *scr, int x, int y, void *arg)
             {
                 unsigned char r, g, b;
 
-                sab_fx_sea(q, tab, i - x, j - y, (i + 0.5f) / scr->width, tc, o);
+                fab_fx_sea(q, tab, i - x, j - y, (i + 0.5f) / scr->width, tc, o);
                 r = (unsigned char)(o[0] * o[3] * 255 + 0.5f);
                 g = (unsigned char)(o[1] * o[3] * 255 + 0.5f);
                 b = (unsigned char)(o[2] * o[3] * 255 + 0.5f);
@@ -3607,41 +3608,41 @@ static void sab_sc_fx(s_screen *scr, int x, int y, void *arg)
                 {
                     float k = 1 - o[3] * pa;
 
-                    d[0] = (unsigned char)(sab_fx_sat(r * (1.0f / 255) * pa + d[0] * (1.0f / 255) * k) * 255 + 0.5f);
-                    d[1] = (unsigned char)(sab_fx_sat(g * (1.0f / 255) * pa + d[1] * (1.0f / 255) * k) * 255 + 0.5f);
-                    d[2] = (unsigned char)(sab_fx_sat(b * (1.0f / 255) * pa + d[2] * (1.0f / 255) * k) * 255 + 0.5f);
+                    d[0] = (unsigned char)(fab_fx_sat(r * (1.0f / 255) * pa + d[0] * (1.0f / 255) * k) * 255 + 0.5f);
+                    d[1] = (unsigned char)(fab_fx_sat(g * (1.0f / 255) * pa + d[1] * (1.0f / 255) * k) * 255 + 0.5f);
+                    d[2] = (unsigned char)(fab_fx_sat(b * (1.0f / 255) * pa + d[2] * (1.0f / 255) * k) * 255 + 0.5f);
                 }
             }
         }
-        q->fxstamp = sab_fx_frame;
+        q->fxstamp = fab_fx_frame;
         q->fxc0 = x0 - x;
         q->fxc1 = x1 - x;
         q->fxr0 = y0 - y;
         q->fxr1 = y1 - y;
         /* the sea's time this frame (every sea piece), averaged */
-        if(sab_fx_cost_at != sab_fx_frame)
+        if(fab_fx_cost_at != fab_fx_frame)
         {
-            if(sab_fx_cost_frame > 0)
+            if(fab_fx_cost_frame > 0)
             {
-                sab_fx_cost = sab_fx_cost * 0.9 + sab_fx_cost_frame * 0.1;
-                if(!sab_fx_slow && sab_fx_cost > SAB_FX_SLOW_MS)
+                fab_fx_cost = fab_fx_cost * 0.9 + fab_fx_cost_frame * 0.1;
+                if(!fab_fx_slow && fab_fx_cost > FAB_FX_SLOW_MS)
                 {
-                    sab_fx_slow = 1;
-                    printf("sab_scroll: the sea takes %.1f ms a frame: drawn every other frame\n", sab_fx_cost);
+                    fab_fx_slow = 1;
+                    printf("fab_scroll: the sea takes %.1f ms a frame: drawn every other frame\n", fab_fx_cost);
                 }
             }
-            sab_fx_cost_frame = 0;
-            sab_fx_cost_at = sab_fx_frame;
+            fab_fx_cost_frame = 0;
+            fab_fx_cost_at = fab_fx_frame;
         }
-        sab_fx_cost_frame += (sab_now() - t0) * 1000.0;
+        fab_fx_cost_frame += (fab_now() - t0) * 1000.0;
         return;
     }
     /* the floating debris: premultiplied RGBA, cached as the sea's (piece-local) */
-    if(sab_fx_slow && !q->fxbuf)
+    if(fab_fx_slow && !q->fxbuf)
     {
         q->fxbuf = calloc((size_t)q->w * q->h, 4);
     }
-    if(sab_fx_slow && q->fxbuf && q->fxstamp + 1 == sab_fx_frame && x0 - x >= q->fxc0 && x1 - x <= q->fxc1
+    if(fab_fx_slow && q->fxbuf && q->fxstamp + 1 == fab_fx_frame && x0 - x >= q->fxc0 && x1 - x <= q->fxc1
        && y0 - y >= q->fxr0 && y1 - y <= q->fxr1)
     {
         for(j = y0; j < y1; j++)
@@ -3660,14 +3661,14 @@ static void sab_sc_fx(s_screen *scr, int x, int y, void *arg)
                 if(pa < 1)
                 {
                     a = (unsigned)(a * pa + 0.5f);
-                    d[0] = (unsigned char)sab_fx_clampi((int)(c[0] * pa + 0.5f) + (d[0] * (255 - (int)a) + 127) / 255);
-                    d[1] = (unsigned char)sab_fx_clampi((int)(c[1] * pa + 0.5f) + (d[1] * (255 - (int)a) + 127) / 255);
-                    d[2] = (unsigned char)sab_fx_clampi((int)(c[2] * pa + 0.5f) + (d[2] * (255 - (int)a) + 127) / 255);
+                    d[0] = (unsigned char)fab_fx_clampi((int)(c[0] * pa + 0.5f) + (d[0] * (255 - (int)a) + 127) / 255);
+                    d[1] = (unsigned char)fab_fx_clampi((int)(c[1] * pa + 0.5f) + (d[1] * (255 - (int)a) + 127) / 255);
+                    d[2] = (unsigned char)fab_fx_clampi((int)(c[2] * pa + 0.5f) + (d[2] * (255 - (int)a) + 127) / 255);
                     continue;
                 }
-                d[0] = (unsigned char)sab_fx_clampi(c[0] + (d[0] * (255 - (int)a) + 127) / 255);
-                d[1] = (unsigned char)sab_fx_clampi(c[1] + (d[1] * (255 - (int)a) + 127) / 255);
-                d[2] = (unsigned char)sab_fx_clampi(c[2] + (d[2] * (255 - (int)a) + 127) / 255);
+                d[0] = (unsigned char)fab_fx_clampi(c[0] + (d[0] * (255 - (int)a) + 127) / 255);
+                d[1] = (unsigned char)fab_fx_clampi(c[1] + (d[1] * (255 - (int)a) + 127) / 255);
+                d[2] = (unsigned char)fab_fx_clampi(c[2] + (d[2] * (255 - (int)a) + 127) / 255);
             }
         }
         return;
@@ -3675,7 +3676,7 @@ static void sab_sc_fx(s_screen *scr, int x, int y, void *arg)
     for(j = y0; j < y1; j++)
     {
         unsigned char *d = (unsigned char *)scr->data + ((size_t)j * scr->width + x0) * 4;
-        unsigned char *c = (sab_fx_slow && q->fxbuf) ? q->fxbuf + ((size_t)(j - y) * q->w + (x0 - x)) * 4 : NULL;
+        unsigned char *c = (fab_fx_slow && q->fxbuf) ? q->fxbuf + ((size_t)(j - y) * q->w + (x0 - x)) * 4 : NULL;
         const float *f = q->fp;
 
         for(i = x0; i < x1; i++, d += 4, c += c ? 4 : 0)
@@ -3722,7 +3723,7 @@ static void sab_sc_fx(s_screen *scr, int x, int y, void *arg)
                     }
                 }
             }
-            sab_fx_debris(q, lx - 0.5f, ly - 0.5f, o);
+            fab_fx_debris(q, lx - 0.5f, ly - 0.5f, o);
             if(c)
             {
                 c[0] = (unsigned char)(o[0] * 255 + 0.5f);
@@ -3736,14 +3737,14 @@ static void sab_sc_fx(s_screen *scr, int x, int y, void *arg)
             }
             /* premultiplied: d = o + d (1 - a), the piece's opacity on both */
             k = 1 - o[3] * pa;
-            d[0] = (unsigned char)(sab_fx_sat(o[0] * pa + d[0] * (1.0f / 255) * k) * 255 + 0.5f);
-            d[1] = (unsigned char)(sab_fx_sat(o[1] * pa + d[1] * (1.0f / 255) * k) * 255 + 0.5f);
-            d[2] = (unsigned char)(sab_fx_sat(o[2] * pa + d[2] * (1.0f / 255) * k) * 255 + 0.5f);
+            d[0] = (unsigned char)(fab_fx_sat(o[0] * pa + d[0] * (1.0f / 255) * k) * 255 + 0.5f);
+            d[1] = (unsigned char)(fab_fx_sat(o[1] * pa + d[1] * (1.0f / 255) * k) * 255 + 0.5f);
+            d[2] = (unsigned char)(fab_fx_sat(o[2] * pa + d[2] * (1.0f / 255) * k) * 255 + 0.5f);
         }
     }
-    if(sab_fx_slow && q->fxbuf)
+    if(fab_fx_slow && q->fxbuf)
     {
-        q->fxstamp = sab_fx_frame;
+        q->fxstamp = fab_fx_frame;
         q->fxc0 = x0 - x;
         q->fxc1 = x1 - x;
         q->fxr0 = y0 - y;
@@ -3753,28 +3754,28 @@ static void sab_sc_fx(s_screen *scr, int x, int y, void *arg)
 
 /* sprite queue callback: the streaks of an emitter (stretched billboards
    along -x or +x: horizontal, length and width in world units) */
-static void sab_sc_streaks(s_screen *scr, int x, int y, void *arg)
+static void fab_sc_streaks(s_screen *scr, int x, int y, void *arg)
 {
-    sab_sc_emitter *e = (sab_sc_emitter *)arg;
+    fab_sc_emitter *e = (fab_sc_emitter *)arg;
     int k, i, j, w;
 
     if(!scr || scr->pixelformat != PIXEL_32)
     {
         return;
     }
-    w = (int)(e->width * SAB_SC_PPU + 0.5f);
+    w = (int)(e->width * FAB_SC_PPU + 0.5f);
     if(w < 1)
     {
         w = 1;
     }
     for(k = 0; k < e->n; k++)
     {
-        const sab_sc_particle *p = &e->p[k];
+        const fab_sc_particle *p = &e->p[k];
         /* the billboard reaches back from the particle, against its motion */
         float xa = p->x, xb = p->x - e->d[0] * e->length;
-        int c0 = x + (int)floorf(((xa < xb ? xa : xb) - sab_sc.x0) * SAB_SC_PPU);
-        int c1 = x + (int)floorf(((xa < xb ? xb : xa) - sab_sc.x0) * SAB_SC_PPU);
-        int r0 = y + (int)floorf((sab_sc.top - (p->y + p->z)) * SAB_SC_PPU - w * 0.5f + 0.5f);
+        int c0 = x + (int)floorf(((xa < xb ? xa : xb) - fab_sc.x0) * FAB_SC_PPU);
+        int c1 = x + (int)floorf(((xa < xb ? xb : xa) - fab_sc.x0) * FAB_SC_PPU);
+        int r0 = y + (int)floorf((fab_sc.top - (p->y + p->z)) * FAB_SC_PPU - w * 0.5f + 0.5f);
         unsigned a = (unsigned)(p->a * 255.0f + 0.5f);
 
         if(!a)
@@ -3809,136 +3810,136 @@ static void sab_sc_streaks(s_screen *scr, int x, int y, void *arg)
 }
 
 /* own generator: the engine's random sequence is left alone */
-static unsigned sab_sc_seed = 12345u;
+static unsigned fab_sc_seed = 12345u;
 
-static float sab_sc_rand01(void)
+static float fab_sc_rand01(void)
 {
-    sab_sc_seed = sab_sc_seed * 1664525u + 1013904223u;
-    return (float)(sab_sc_seed >> 8) / 16777216.0f;
+    fab_sc_seed = fab_sc_seed * 1664525u + 1013904223u;
+    return (float)(fab_sc_seed >> 8) / 16777216.0f;
 }
 
-//sab_scroll_load(path): "" unloads
-HRESULT sab_scroll_load(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
+//fab_scroll_load(path): "" unloads
+HRESULT fab_scroll_load(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
 {
-    const char *path = sab_arg_str(varlist, 0, paramCount);
+    const char *path = fab_arg_str(varlist, 0, paramCount);
     int i;
 
     if(!path)
     {
-        printf("Function requires a path: sab_scroll_load(path)\n");
+        printf("Function requires a path: fab_scroll_load(path)\n");
         *pretvar = NULL;
         return E_FAIL;
     }
-    if(sab_sc.ok && !strcmp(sab_sc.path, path))
+    if(fab_sc.ok && !strcmp(fab_sc.path, path))
     {
         /* same file: back to the rest state */
-        sab_sc_reset();
-        for(i = 0; i < sab_sc.npiece; i++)
+        fab_sc_reset();
+        for(i = 0; i < fab_sc.npiece; i++)
         {
-            sab_sc.piece[i].dx = 0;
-            sab_sc.piece[i].alpha = sab_sc.piece[i].alpha0;
+            fab_sc.piece[i].dx = 0;
+            fab_sc.piece[i].alpha = fab_sc.piece[i].alpha0;
         }
-        sab_ret_long(pretvar, 1);
+        fab_ret_long(pretvar, 1);
         return S_OK;
     }
-    sab_sc_free();
+    fab_sc_free();
     if(!path[0])
     {
-        sab_ret_long(pretvar, 1);
+        fab_ret_long(pretvar, 1);
         return S_OK;
     }
-    sab_ret_long(pretvar, sab_sc_parse(path));
-    sab_sc_reset();
+    fab_ret_long(pretvar, fab_sc_parse(path));
+    fab_sc_reset();
     return S_OK;
 }
 
 /* the pieces' "on" flags of the file are reloaded with the file only: they
-   change through sab_scroll_show */
+   change through fab_scroll_show */
 
-//sab_scroll_active(path, on): a recycler (its object's active state)
-HRESULT sab_scroll_active(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
+//fab_scroll_active(path, on): a recycler (its object's active state)
+HRESULT fab_scroll_active(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
 {
-    const char *path = sab_arg_str(varlist, 0, paramCount);
+    const char *path = fab_arg_str(varlist, 0, paramCount);
     LONG on = 0;
     int i, found = 0;
 
-    sab_arg_long(varlist, 1, paramCount, &on);
-    for(i = 0; path && i < sab_sc.nrec; i++)
+    fab_arg_long(varlist, 1, paramCount, &on);
+    for(i = 0; path && i < fab_sc.nrec; i++)
     {
-        if(!strcmp(sab_sc.rec[i].path, path))
+        if(!strcmp(fab_sc.rec[i].path, path))
         {
-            sab_sc.rec[i].active = on ? 1 : 0;
+            fab_sc.rec[i].active = on ? 1 : 0;
             found = 1;
         }
     }
-    sab_ret_long(pretvar, found);
+    fab_ret_long(pretvar, found);
     return S_OK;
 }
 
-//sab_scroll_show(path, on): every piece at or below that object
-HRESULT sab_scroll_show(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
+//fab_scroll_show(path, on): every piece at or below that object
+HRESULT fab_scroll_show(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
 {
-    const char *path = sab_arg_str(varlist, 0, paramCount);
+    const char *path = fab_arg_str(varlist, 0, paramCount);
     LONG on = 0;
     int i, found = 0;
     size_t ln;
 
-    sab_arg_long(varlist, 1, paramCount, &on);
+    fab_arg_long(varlist, 1, paramCount, &on);
     if(!path)
     {
-        sab_ret_long(pretvar, 0);
+        fab_ret_long(pretvar, 0);
         return S_OK;
     }
     ln = strlen(path);
-    for(i = 0; i < sab_sc.npiece; i++)
+    for(i = 0; i < fab_sc.npiece; i++)
     {
-        const char *p = sab_sc.piece[i].path;
+        const char *p = fab_sc.piece[i].path;
 
         if(!strncmp(p, path, ln) && (p[ln] == 0 || p[ln] == '/'))
         {
-            sab_sc.piece[i].on = on ? 1 : 0;
+            fab_sc.piece[i].on = on ? 1 : 0;
             found++;
         }
     }
-    sab_ret_long(pretvar, found);
+    fab_ret_long(pretvar, found);
     return S_OK;
 }
 
-//sab_scroll_offset(path, dx, dy): a layer drawn moved by (dx, dy) world units
+//fab_scroll_offset(path, dx, dy): a layer drawn moved by (dx, dy) world units
 //(y up), e.g. a rigid layer no recycler moves
-HRESULT sab_scroll_offset(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
+HRESULT fab_scroll_offset(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
 {
-    const char *path = sab_arg_str(varlist, 0, paramCount);
+    const char *path = fab_arg_str(varlist, 0, paramCount);
     DOUBLE dx = 0, dy = 0;
     int i, found = 0;
 
-    sab_arg_double(varlist, 1, paramCount, &dx);
-    sab_arg_double(varlist, 2, paramCount, &dy);
-    for(i = 0; path && i < sab_sc.nlayer; i++)
+    fab_arg_double(varlist, 1, paramCount, &dx);
+    fab_arg_double(varlist, 2, paramCount, &dy);
+    for(i = 0; path && i < fab_sc.nlayer; i++)
     {
-        if(!strcmp(sab_sc.layer[i].path, path))
+        if(!strcmp(fab_sc.layer[i].path, path))
         {
-            sab_sc.layer[i].ox = (float)dx;
-            sab_sc.layer[i].oy = (float)dy;
+            fab_sc.layer[i].ox = (float)dx;
+            fab_sc.layer[i].oy = (float)dy;
             found = 1;
         }
     }
-    sab_ret_long(pretvar, found);
+    fab_ret_long(pretvar, found);
     return S_OK;
 }
 
-//sab_scroll_anim(root, t): the clip of an animated root at t seconds (frame
+//fab_scroll_anim(root, t): the clip of an animated root at t seconds (frame
 //1 + t x fps, the last one held); t < 0: the rest pose
-HRESULT sab_scroll_anim(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
+HRESULT fab_scroll_anim(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
 {
-    const char *path = sab_arg_str(varlist, 0, paramCount);
+    const char *path = fab_arg_str(varlist, 0, paramCount);
     DOUBLE t = -1;
     int i, found = 0;
 
-    sab_arg_double(varlist, 1, paramCount, &t);
-    for(i = 0; path && i < sab_sc.nanim; i++)
+    fab_arg_double(varlist, 1, paramCount, &t);
+    for(i = 0; path && i < fab_sc.nanim; i++)
     {
-        sab_sc_anim *an = &sab_sc.anim[i];
+        fab_sc_anim *an = &fab_sc.anim[i];
 
         if(!strcmp(an->path, path))
         {
@@ -3950,121 +3951,121 @@ HRESULT sab_scroll_anim(ScriptVariant **varlist, ScriptVariant **pretvar, int pa
             found = 1;
         }
     }
-    sab_ret_long(pretvar, found);
+    fab_ret_long(pretvar, found);
     return S_OK;
 }
 
-//sab_scroll_alpha(path, a): the opacity (0..1) of every piece at or below that
+//fab_scroll_alpha(path, a): the opacity (0..1) of every piece at or below that
 //object path; returns the count
-HRESULT sab_scroll_alpha(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
+HRESULT fab_scroll_alpha(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
 {
-    const char *path = sab_arg_str(varlist, 0, paramCount);
+    const char *path = fab_arg_str(varlist, 0, paramCount);
     DOUBLE a = 1;
     int i, found = 0;
     size_t ln;
 
-    sab_arg_double(varlist, 1, paramCount, &a);
+    fab_arg_double(varlist, 1, paramCount, &a);
     if(!path)
     {
-        sab_ret_long(pretvar, 0);
+        fab_ret_long(pretvar, 0);
         return S_OK;
     }
     ln = strlen(path);
-    for(i = 0; i < sab_sc.npiece; i++)
+    for(i = 0; i < fab_sc.npiece; i++)
     {
-        const char *p = sab_sc.piece[i].path;
+        const char *p = fab_sc.piece[i].path;
 
         if(!strncmp(p, path, ln) && (p[ln] == 0 || p[ln] == '/'))
         {
-            sab_sc.piece[i].alpha = a < 0 ? 0 : (a > 1 ? 1 : (float)a);
+            fab_sc.piece[i].alpha = a < 0 ? 0 : (a > 1 ? 1 : (float)a);
             found++;
         }
     }
-    sab_ret_long(pretvar, found);
+    fab_ret_long(pretvar, found);
     return S_OK;
 }
 
-//sab_scroll_uv(path, px): the pieces of that path (or below it) drawn with
+//fab_scroll_uv(path, px): the pieces of that path (or below it) drawn with
 //their image shifted left by px, wrapping (a material whose texture offset
 //scrolls, e.g. scrolling window quads); returns the count
-HRESULT sab_scroll_uv(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
+HRESULT fab_scroll_uv(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
 {
-    const char *path = sab_arg_str(varlist, 0, paramCount);
+    const char *path = fab_arg_str(varlist, 0, paramCount);
     LONG u = 0;
     int i, found = 0;
     size_t ln;
 
-    sab_arg_long(varlist, 1, paramCount, &u);
+    fab_arg_long(varlist, 1, paramCount, &u);
     if(!path)
     {
-        sab_ret_long(pretvar, 0);
+        fab_ret_long(pretvar, 0);
         return S_OK;
     }
     ln = strlen(path);
-    for(i = 0; i < sab_sc.npiece; i++)
+    for(i = 0; i < fab_sc.npiece; i++)
     {
-        const char *p = sab_sc.piece[i].path;
+        const char *p = fab_sc.piece[i].path;
 
         if(!strncmp(p, path, ln) && (p[ln] == 0 || p[ln] == '/'))
         {
-            sab_sc.piece[i].u = (int)u;
+            fab_sc.piece[i].u = (int)u;
             found++;
         }
     }
-    sab_ret_long(pretvar, found);
+    fab_ret_long(pretvar, found);
     return S_OK;
 }
 
-//sab_scroll_fx(path, k, value): parameter k of the native shader of every fx
+//fab_scroll_fx(path, k, value): parameter k of the native shader of every fx
 //piece at or below that path (the sea's _Scroll: k 0); returns the count
-HRESULT sab_scroll_fx(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
+HRESULT fab_scroll_fx(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
 {
-    const char *path = sab_arg_str(varlist, 0, paramCount);
+    const char *path = fab_arg_str(varlist, 0, paramCount);
     LONG k = 0;
     DOUBLE v = 0;
     int i, found = 0;
     size_t ln;
 
-    sab_arg_long(varlist, 1, paramCount, &k);
-    sab_arg_double(varlist, 2, paramCount, &v);
+    fab_arg_long(varlist, 1, paramCount, &k);
+    fab_arg_double(varlist, 2, paramCount, &v);
     if(!path || k < 0 || k >= 16)
     {
-        sab_ret_long(pretvar, 0);
+        fab_ret_long(pretvar, 0);
         return S_OK;
     }
     ln = strlen(path);
-    for(i = 0; i < sab_sc.npiece; i++)
+    for(i = 0; i < fab_sc.npiece; i++)
     {
-        const char *p = sab_sc.piece[i].path;
+        const char *p = fab_sc.piece[i].path;
 
-        if(sab_sc.piece[i].fx && !strncmp(p, path, ln) && (p[ln] == 0 || p[ln] == '/'))
+        if(fab_sc.piece[i].fx && !strncmp(p, path, ln) && (p[ln] == 0 || p[ln] == '/'))
         {
-            sab_sc.piece[i].fp[k] = (float)v;
+            fab_sc.piece[i].fp[k] = (float)v;
             found++;
         }
     }
-    sab_ret_long(pretvar, found);
+    fab_ret_long(pretvar, found);
     return S_OK;
 }
 
-//sab_scroll_frame(dt, camleft): moves and recycles the active recyclers'
+//fab_scroll_frame(dt, camleft): moves and recycles the active recyclers'
 //layers (camleft: world x of the screen's left edge), then queues the shown
 //pieces; once per frame
-HRESULT sab_scroll_frame(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
+HRESULT fab_scroll_frame(ScriptVariant **varlist, ScriptVariant **pretvar, int paramCount)
 {
     DOUBLE dt = 0, cl = 0;
     int i, k, j;
 
     *pretvar = NULL;
-    if(!sab_sc.ok || !sab_arg_double(varlist, 0, paramCount, &dt) || !sab_arg_double(varlist, 1, paramCount, &cl))
+    if(!fab_sc.ok || !fab_arg_double(varlist, 0, paramCount, &dt) || !fab_arg_double(varlist, 1, paramCount, &cl))
     {
         return S_OK;
     }
-    sab_sc.time += (float)dt;
-    sab_fx_frame++;
-    for(i = 0; i < sab_sc.nrec; i++)
+    fab_sc.time += (float)dt;
+    fab_fx_frame++;
+    for(i = 0; i < fab_sc.nrec; i++)
     {
-        sab_sc_rec *r = &sab_sc.rec[i];
+        fab_sc_rec *r = &fab_sc.rec[i];
 
         if(!r->active)
         {
@@ -4073,18 +4074,18 @@ HRESULT sab_scroll_frame(ScriptVariant **varlist, ScriptVariant **pretvar, int p
         for(k = 0; k < r->n; k++)
         {
             int li = r->layer[k];
-            sab_sc_layer *l;
+            fab_sc_layer *l;
 
-            if(li < 0 || li >= sab_sc.nlayer)
+            if(li < 0 || li >= fab_sc.nlayer)
             {
                 continue;
             }
-            l = &sab_sc.layer[li];
+            l = &fab_sc.layer[li];
             l->off += (float)dt * r->v[k];
             /* Layer.Recylce(extraMargin) */
-            for(j = 0; j < sab_sc.npiece; j++)
+            for(j = 0; j < fab_sc.npiece; j++)
             {
-                sab_sc_piece *q = &sab_sc.piece[j];
+                fab_sc_piece *q = &fab_sc.piece[j];
                 float x;
 
                 if(q->layer != li)
@@ -4094,19 +4095,19 @@ HRESULT sab_scroll_frame(ScriptVariant **varlist, ScriptVariant **pretvar, int p
                 x = q->x0 + l->off + q->dx;
                 if(x < (float)cl - r->margin - q->hw - l->pad)
                 {
-                    q->dx += SAB_SC_CAMW + r->margin * 2 + q->hw + l->pad;
+                    q->dx += FAB_SC_CAMW + r->margin * 2 + q->hw + l->pad;
                 }
             }
         }
     }
     /* the scrolling materials (uv lines) */
-    for(j = 0; j < sab_sc.npiece; j++)
+    for(j = 0; j < fab_sc.npiece; j++)
     {
-        sab_sc_piece *q = &sab_sc.piece[j];
+        fab_sc_piece *q = &fab_sc.piece[j];
 
-        if(q->uspeed != 0 && q->img >= 0 && q->img < sab_sc.nimg && sab_sc.img[q->img].w > 0)
+        if(q->uspeed != 0 && q->img >= 0 && q->img < fab_sc.nimg && fab_sc.img[q->img].w > 0)
         {
-            float w = (float)sab_sc.img[q->img].w;
+            float w = (float)fab_sc.img[q->img].w;
 
             q->uacc = fmodf(q->uacc + (float)dt * q->uspeed, w);
             if(q->uacc < 0)
@@ -4117,17 +4118,17 @@ HRESULT sab_scroll_frame(ScriptVariant **varlist, ScriptVariant **pretvar, int p
         }
     }
     /* the emitters of the active recyclers: emission, motion, death */
-    for(i = 0; i < sab_sc.nemit; i++)
+    for(i = 0; i < fab_sc.nemit; i++)
     {
-        sab_sc_emitter *e = &sab_sc.emit[i];
+        fab_sc_emitter *e = &fab_sc.emit[i];
 
-        if(e->owner >= 0 && e->owner < sab_sc.nrec && !sab_sc.rec[e->owner].active)
+        if(e->owner >= 0 && e->owner < fab_sc.nrec && !fab_sc.rec[e->owner].active)
         {
             continue;
         }
         for(k = 0; k < e->n; k++)
         {
-            sab_sc_particle *p = &e->p[k];
+            fab_sc_particle *p = &e->p[k];
 
             p->t += (float)dt;
             if(p->t >= e->life)
@@ -4142,12 +4143,12 @@ HRESULT sab_scroll_frame(ScriptVariant **varlist, ScriptVariant **pretvar, int p
         e->acc += (float)dt * e->rate;
         while(e->acc >= 1.0f)
         {
-            float r = e->radius * sqrtf(sab_sc_rand01()), th = 6.2831853f * sab_sc_rand01();
+            float r = e->radius * sqrtf(fab_sc_rand01()), th = 6.2831853f * fab_sc_rand01();
             float cu = r * cosf(th), cv = r * sinf(th);
-            sab_sc_particle *p;
+            fab_sc_particle *p;
 
             e->acc -= 1.0f;
-            if(e->n >= SAB_SC_MAXP)
+            if(e->n >= FAB_SC_MAXP)
             {
                 continue;
             }
@@ -4155,24 +4156,24 @@ HRESULT sab_scroll_frame(ScriptVariant **varlist, ScriptVariant **pretvar, int p
             p->x = e->x + e->u[0] * cu + e->v[0] * cv;
             p->y = e->y + e->u[1] * cu + e->v[1] * cv;
             p->z = e->z + e->u[2] * cu + e->v[2] * cv;
-            p->a = e->amin + (e->amax - e->amin) * sab_sc_rand01();
+            p->a = e->amin + (e->amax - e->amin) * fab_sc_rand01();
             p->t = 0;
         }
         /* screen origin of the level: x = -advancex, row of y + z = 0 */
         /* (x, y): screen place of the level picture's top-left */
-        spriteq_add_callback((int)floorf(-advancex + 0.5f), (int)floorf(-advancey + 0.5f), e->depth, 0, sab_sc_streaks, e);
+        spriteq_add_callback((int)floorf(-advancex + 0.5f), (int)floorf(-advancey + 0.5f), e->depth, 0, fab_sc_streaks, e);
     }
-    for(j = 0; j < sab_sc.npiece; j++)
+    for(j = 0; j < fab_sc.npiece; j++)
     {
-        sab_sc_piece *q = &sab_sc.piece[j];
-        sab_sc_layer *l = &sab_sc.layer[q->layer];
+        fab_sc_piece *q = &fab_sc.piece[j];
+        fab_sc_layer *l = &fab_sc.layer[q->layer];
         int x, y, z, sid;
 
         if(q->fr)
         {
             /* animated piece: the frame of its clip (0: the rest pose, shown
                when on; the clip's frames show what the clip shows) */
-            int f = sab_sc.anim[q->anim].frame;
+            int f = fab_sc.anim[q->anim].frame;
 
             if(f >= q->nfr)
             {
@@ -4189,19 +4190,19 @@ HRESULT sab_scroll_frame(ScriptVariant **varlist, ScriptVariant **pretvar, int p
             {
                 continue;
             }
-            q->w = sab_sc.img[q->img].w;
-            q->h = sab_sc.img[q->img].h;
+            q->w = fab_sc.img[q->img].w;
+            q->h = fab_sc.img[q->img].h;
         }
         else if(!q->on)
         {
             continue;
         }
-        if(q->img < 0 || q->alpha <= 0 || (l->owner >= 0 && l->owner < sab_sc.nrec && !sab_sc.rec[l->owner].active))
+        if(q->img < 0 || q->alpha <= 0 || (l->owner >= 0 && l->owner < fab_sc.nrec && !fab_sc.rec[l->owner].active))
         {
             continue;
         }
-        x = (int)floorf(q->col + (l->off + q->dx + l->ox) * SAB_SC_PPU - advancex + 0.5f);
-        y = (int)floorf(q->row - l->oy * SAB_SC_PPU - advancey + 0.5f);
+        x = (int)floorf(q->col + (l->off + q->dx + l->ox) * FAB_SC_PPU - advancex + 0.5f);
+        y = (int)floorf(q->row - l->oy * FAB_SC_PPU - advancey + 0.5f);
         if(x >= videomodes.hRes || x + q->w <= 0 || y >= videomodes.vRes || y + q->h <= 0)
         {
             continue;
@@ -4221,45 +4222,80 @@ HRESULT sab_scroll_frame(ScriptVariant **varlist, ScriptVariant **pretvar, int p
             z = FRONTPANEL_Z;
             sid = -1000000 + j;
         }
-        spriteq_add_callback(x, y, z, sid, q->fx ? sab_sc_fx : sab_sc_blit, q);
+        spriteq_add_callback(x, y, z, sid, q->fx ? fab_sc_fx : fab_sc_blit, q);
     }
     return S_OK;
 }
 
 /* ============================================================ registration */
 
-void sab_register_functions(List *list)
+void fab_register_functions(List *list)
 {
-    List_InsertAfter(list, (void *)sab_profile, "sab_profile");
-    List_InsertAfter(list, (void *)sab_profile_dump, "sab_profile_dump");
-    List_InsertAfter(list, (void *)sab_nav_load, "sab_nav_load");
-    List_InsertAfter(list, (void *)sab_nav_free, "sab_nav_free");
-    List_InsertAfter(list, (void *)sab_nav_sample, "sab_nav_sample");
-    List_InsertAfter(list, (void *)sab_nav_floor, "sab_nav_floor");
-    List_InsertAfter(list, (void *)sab_nav_raycast, "sab_nav_raycast");
-    List_InsertAfter(list, (void *)sab_nav_patch, "sab_nav_patch");
-    List_InsertAfter(list, (void *)sab_nav_path, "sab_nav_path");
-    List_InsertAfter(list, (void *)sab_camera, "sab_camera");
-    List_InsertAfter(list, (void *)sab_postfx_load, "sab_postfx_load");
-    List_InsertAfter(list, (void *)sab_postfx, "sab_postfx");
-    List_InsertAfter(list, (void *)sab_postfx_bloom, "sab_postfx_bloom");
-    List_InsertAfter(list, (void *)sab_postfx_flare, "sab_postfx_flare");
-    List_InsertAfter(list, (void *)sab_rumble, "sab_rumble");
-    List_InsertAfter(list, (void *)sab_quit, "sab_quit");
-    List_InsertAfter(list, (void *)sab_postfx_zsplit, "sab_postfx_zsplit");
-    List_InsertAfter(list, (void *)sab_postfx_bullet, "sab_postfx_bullet");
-    List_InsertAfter(list, (void *)sab_postfx_lofi, "sab_postfx_lofi");
-    List_InsertAfter(list, (void *)sab_postfx_screenquad, "sab_postfx_screenquad");
-    List_InsertAfter(list, (void *)sab_postfx_grayscale, "sab_postfx_grayscale");
-    List_InsertAfter(list, (void *)sab_scroll_load, "sab_scroll_load");
-    List_InsertAfter(list, (void *)sab_scroll_active, "sab_scroll_active");
-    List_InsertAfter(list, (void *)sab_scroll_show, "sab_scroll_show");
-    List_InsertAfter(list, (void *)sab_scroll_frame, "sab_scroll_frame");
-    List_InsertAfter(list, (void *)sab_scroll_offset, "sab_scroll_offset");
-    List_InsertAfter(list, (void *)sab_scroll_anim, "sab_scroll_anim");
-    List_InsertAfter(list, (void *)sab_scroll_alpha, "sab_scroll_alpha");
-    List_InsertAfter(list, (void *)sab_scroll_uv, "sab_scroll_uv");
-    List_InsertAfter(list, (void *)sab_scroll_fx, "sab_scroll_fx");
-    List_InsertAfter(list, (void *)sab_postfx_post, "sab_postfx_post");
-    List_InsertAfter(list, (void *)sab_postfx_vignette, "sab_postfx_vignette");
+    List_InsertAfter(list, (void *)fab_profile, "fab_profile");
+    List_InsertAfter(list, (void *)fab_profile_dump, "fab_profile_dump");
+    List_InsertAfter(list, (void *)fab_nav_load, "fab_nav_load");
+    List_InsertAfter(list, (void *)fab_nav_free, "fab_nav_free");
+    List_InsertAfter(list, (void *)fab_nav_sample, "fab_nav_sample");
+    List_InsertAfter(list, (void *)fab_nav_floor, "fab_nav_floor");
+    List_InsertAfter(list, (void *)fab_nav_raycast, "fab_nav_raycast");
+    List_InsertAfter(list, (void *)fab_nav_patch, "fab_nav_patch");
+    List_InsertAfter(list, (void *)fab_nav_path, "fab_nav_path");
+    List_InsertAfter(list, (void *)fab_camera, "fab_camera");
+    List_InsertAfter(list, (void *)fab_postfx_load, "fab_postfx_load");
+    List_InsertAfter(list, (void *)fab_postfx, "fab_postfx");
+    List_InsertAfter(list, (void *)fab_postfx_bloom, "fab_postfx_bloom");
+    List_InsertAfter(list, (void *)fab_postfx_flare, "fab_postfx_flare");
+    List_InsertAfter(list, (void *)fab_rumble, "fab_rumble");
+    List_InsertAfter(list, (void *)fab_quit, "fab_quit");
+    List_InsertAfter(list, (void *)fab_postfx_zsplit, "fab_postfx_zsplit");
+    List_InsertAfter(list, (void *)fab_postfx_bullet, "fab_postfx_bullet");
+    List_InsertAfter(list, (void *)fab_postfx_lofi, "fab_postfx_lofi");
+    List_InsertAfter(list, (void *)fab_postfx_screenquad, "fab_postfx_screenquad");
+    List_InsertAfter(list, (void *)fab_postfx_grayscale, "fab_postfx_grayscale");
+    List_InsertAfter(list, (void *)fab_scroll_load, "fab_scroll_load");
+    List_InsertAfter(list, (void *)fab_scroll_active, "fab_scroll_active");
+    List_InsertAfter(list, (void *)fab_scroll_show, "fab_scroll_show");
+    List_InsertAfter(list, (void *)fab_scroll_frame, "fab_scroll_frame");
+    List_InsertAfter(list, (void *)fab_scroll_offset, "fab_scroll_offset");
+    List_InsertAfter(list, (void *)fab_scroll_anim, "fab_scroll_anim");
+    List_InsertAfter(list, (void *)fab_scroll_alpha, "fab_scroll_alpha");
+    List_InsertAfter(list, (void *)fab_scroll_uv, "fab_scroll_uv");
+    List_InsertAfter(list, (void *)fab_scroll_fx, "fab_scroll_fx");
+    List_InsertAfter(list, (void *)fab_postfx_post, "fab_postfx_post");
+    List_InsertAfter(list, (void *)fab_postfx_vignette, "fab_postfx_vignette");
+#ifdef FAB_SAB_COMPAT
+    /* the same functions under their old SAB names (engines/8025/sab) */
+    List_InsertAfter(list, (void *)fab_profile, "sab_profile");
+    List_InsertAfter(list, (void *)fab_profile_dump, "sab_profile_dump");
+    List_InsertAfter(list, (void *)fab_nav_load, "sab_nav_load");
+    List_InsertAfter(list, (void *)fab_nav_free, "sab_nav_free");
+    List_InsertAfter(list, (void *)fab_nav_sample, "sab_nav_sample");
+    List_InsertAfter(list, (void *)fab_nav_floor, "sab_nav_floor");
+    List_InsertAfter(list, (void *)fab_nav_raycast, "sab_nav_raycast");
+    List_InsertAfter(list, (void *)fab_nav_patch, "sab_nav_patch");
+    List_InsertAfter(list, (void *)fab_nav_path, "sab_nav_path");
+    List_InsertAfter(list, (void *)fab_camera, "sab_camera");
+    List_InsertAfter(list, (void *)fab_postfx_load, "sab_postfx_load");
+    List_InsertAfter(list, (void *)fab_postfx, "sab_postfx");
+    List_InsertAfter(list, (void *)fab_postfx_bloom, "sab_postfx_bloom");
+    List_InsertAfter(list, (void *)fab_postfx_flare, "sab_postfx_flare");
+    List_InsertAfter(list, (void *)fab_rumble, "sab_rumble");
+    List_InsertAfter(list, (void *)fab_quit, "sab_quit");
+    List_InsertAfter(list, (void *)fab_postfx_zsplit, "sab_postfx_zsplit");
+    List_InsertAfter(list, (void *)fab_postfx_bullet, "sab_postfx_bullet");
+    List_InsertAfter(list, (void *)fab_postfx_lofi, "sab_postfx_lofi");
+    List_InsertAfter(list, (void *)fab_postfx_screenquad, "sab_postfx_screenquad");
+    List_InsertAfter(list, (void *)fab_postfx_grayscale, "sab_postfx_grayscale");
+    List_InsertAfter(list, (void *)fab_scroll_load, "sab_scroll_load");
+    List_InsertAfter(list, (void *)fab_scroll_active, "sab_scroll_active");
+    List_InsertAfter(list, (void *)fab_scroll_show, "sab_scroll_show");
+    List_InsertAfter(list, (void *)fab_scroll_frame, "sab_scroll_frame");
+    List_InsertAfter(list, (void *)fab_scroll_offset, "sab_scroll_offset");
+    List_InsertAfter(list, (void *)fab_scroll_anim, "sab_scroll_anim");
+    List_InsertAfter(list, (void *)fab_scroll_alpha, "sab_scroll_alpha");
+    List_InsertAfter(list, (void *)fab_scroll_uv, "sab_scroll_uv");
+    List_InsertAfter(list, (void *)fab_scroll_fx, "sab_scroll_fx");
+    List_InsertAfter(list, (void *)fab_postfx_post, "sab_postfx_post");
+    List_InsertAfter(list, (void *)fab_postfx_vignette, "sab_postfx_vignette");
+#endif
 }

@@ -284,9 +284,9 @@ void ImportCache_Clear()
     List_Clear(&imports);
 }
 
-#ifdef SAB
+#ifdef FAB
 /*
- * SAB profiler (sab/sab.c): name of an imported script function from its
+ * FAB profiler (fab/fab.c): name of an imported script function from its
  * entry point, or NULL. Linear, used once per function (the profiler caches).
  */
 const char *ImportCache_NameOf(Instruction **target)

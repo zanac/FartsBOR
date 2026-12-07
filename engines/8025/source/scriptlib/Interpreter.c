@@ -6,7 +6,7 @@
  * Copyright (c)  OpenBOR Team
  */
 
-#include "sab/sab_prof.h"
+#include "fab/fab_prof.h"
 #include "../openborscript/config.h"
 #include "Interpreter.h"
 #include "ImportCache.h"
@@ -291,9 +291,9 @@ HRESULT Interpreter_Call(Interpreter *pinterpreter) {
     if(currentCall->ptheJumpTarget) {
         pinterpreter->pCurrentInstruction = currentCall->ptheJumpTarget;
 
-        SAB_PROF_ENTER(pinterpreter, currentCall);
+        FAB_PROF_ENTER(pinterpreter, currentCall);
         hr = Interpreter_EvaluateCall(pinterpreter);
-        SAB_PROF_LEAVE();
+        FAB_PROF_LEAVE();
     
     } else if(currentCall->functionRef) {
 
@@ -304,9 +304,9 @@ HRESULT Interpreter_Call(Interpreter *pinterpreter) {
 
         pretvar = currentCall->theVal;
 
-        SAB_PROF_ENTER(pinterpreter, currentCall);
+        FAB_PROF_ENTER(pinterpreter, currentCall);
         hr = currentCall->functionRef(parameters, &pretvar, paramCount);
-        SAB_PROF_LEAVE();
+        FAB_PROF_LEAVE();
 
         if(FAILED(hr)) {
             
@@ -317,7 +317,7 @@ HRESULT Interpreter_Call(Interpreter *pinterpreter) {
             List_Includes(pinterpreter->ptheFunctionList, currentCall->functionRef);
 
             printf("Script function '%s' returned an exception. See any preceding error messages above for details.\n", List_GetName(pinterpreter->ptheFunctionList));
-            SAB_PROF_STACK_PRINT();
+            FAB_PROF_STACK_PRINT();
 
             if(paramCount > 0) {
                 printf(" parameters: ");

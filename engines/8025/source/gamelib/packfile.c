@@ -920,9 +920,9 @@ int openpackfile(const char *filename, const char *packfilename) {
     return pOpenPackfile(filename, packfilename);
 }
 
-#ifdef SAB
+#ifdef FAB
 /*
-* sab: an index of the pack table for the direct reader. openPackfile used to
+* FAB: an index of the pack table for the direct reader. openPackfile used to
 * read the table entry by entry (one read() per field) until the name
 * matched: with tens of thousands of entries every open cost tens of
 * milliseconds, and loading a big mod's models took many minutes. The table
@@ -1103,7 +1103,7 @@ int openPackfile(const char *filename, const char *packfilename) {
         return -1;
     }
 
-#ifdef SAB
+#ifdef FAB
     if(packfile_direct_index_build(real_handle, packfilename, &format))  {
         const packfile_direct_index_entry *found = packfile_direct_index_find(pak_filename);
         if(!found)  {
