@@ -69,11 +69,82 @@ Boot tests with real mods (`test/boot_test.sh`: the engine forced by the
 file name tag, models loaded, a level entered, clean unload) are in
 [`docs/engine-tests.md`](docs/engine-tests.md).
 
+All the extra builds (the main ones are in the table above):
+
+| Build | Upstream tag | Date | Engine in the core |
+|---|---|---|---|
+| 4432 | [`v4432`](https://github.com/DCurrent/openbor/tree/v4432) | 2017-03-31 | its own (extra) |
+| 4453 | [`v4453`](https://github.com/DCurrent/openbor/tree/v4453) | 2017-04-08 | its own (extra) |
+| 4456 | [`v4456`](https://github.com/DCurrent/openbor/tree/v4456) | 2017-04-18 | its own (extra) |
+| 4574 | [`v4574`](https://github.com/DCurrent/openbor/tree/v4574) | 2017-12-31 | its own (extra) |
+| 4580 | [`v4580`](https://github.com/DCurrent/openbor/tree/v4580) | 2017-12-31 | its own (extra) |
+| 4583 | [`v4583`](https://github.com/DCurrent/openbor/tree/v4583) | 2017-12-31 | its own (extra) |
+| 4596 | [`v4596`](https://github.com/DCurrent/openbor/tree/v4596) | 2018-01-07 | its own (extra) |
+| 4624 | [`v4624`](https://github.com/DCurrent/openbor/tree/v4624) | 2018-01-09 | its own (extra) |
+| 4626 | [`v4626`](https://github.com/DCurrent/openbor/tree/v4626) | 2018-01-21 | its own (extra) |
+| 4642 | [`v4642`](https://github.com/DCurrent/openbor/tree/v4642) | 2018-01-27 | its own (extra) |
+| 4665 | [`v4665`](https://github.com/DCurrent/openbor/tree/v4665) | 2018-02-05 | its own (extra) |
+| 4682 | [`v4682`](https://github.com/DCurrent/openbor/tree/v4682) | 2018-02-16 | its own (extra) |
+| 4696 | [`v4696`](https://github.com/DCurrent/openbor/tree/v4696) | 2018-02-24 | its own (extra) |
+| 4699 | [`v4699`](https://github.com/DCurrent/openbor/tree/v4699) | 2018-02-24 | alias of **4696** (same engine sources) |
+| 4701 | [`v4701`](https://github.com/DCurrent/openbor/tree/v4701) | 2018-02-25 | alias of **4696** (same engine sources) |
+| 4742 | [`v4742`](https://github.com/DCurrent/openbor/tree/v4742) | 2018-03-17 | its own (extra) |
+| 4750 | [`v4750`](https://github.com/DCurrent/openbor/tree/v4750) | 2018-03-24 | its own (extra) |
+| 4905 | [`v4905`](https://github.com/DCurrent/openbor/tree/v4905) | 2018-04-04 | its own (extra) |
+| 5134 | [`v5134`](https://github.com/DCurrent/openbor/tree/v5134) | 2018-05-06 | its own (extra) |
+| 6119 | [`v6119`](https://github.com/DCurrent/openbor/tree/v6119) | 2018-05-13 | its own (extra) |
+| 6175 | [`6175`](https://github.com/DCurrent/openbor/tree/6175) | 2018-05-22 | its own (extra) |
+| 6187 | [`v6187`](https://github.com/DCurrent/openbor/tree/v6187) | 2018-05-31 | its own (extra) |
+| 6196 | [`v6196`](https://github.com/DCurrent/openbor/tree/v6196) | 2018-06-03 | its own (extra) |
+| 6203 | [`6203`](https://github.com/DCurrent/openbor/tree/6203) | 2018-06-06 | alias of **6212** (6203 crashes joining model scripts, an upstream bug fixed days later) |
+| 6212 | [`v6212`](https://github.com/DCurrent/openbor/tree/v6212) | 2018-06-19 | its own (extra) |
+| 6223 | [`v6223`](https://github.com/DCurrent/openbor/tree/v6223) | 2018-06-30 | its own (extra) |
+| 6238 | [`v6238`](https://github.com/DCurrent/openbor/tree/v6238) | 2018-07-02 | its own (extra) |
+| 6240 | [`v6240`](https://github.com/DCurrent/openbor/tree/v6240) | 2018-07-03 | alias of **6238** (same engine sources) |
+| 6245 | [`v6245`](https://github.com/DCurrent/openbor/tree/v6245) | 2018-07-03 | alias of **6238** (same engine sources) |
+| 6258 | [`v6258`](https://github.com/DCurrent/openbor/tree/v6258) | 2018-07-05 | its own (extra) |
+| 6271 | [`v6271`](https://github.com/DCurrent/openbor/tree/v6271) | 2018-07-08 | its own (extra) |
+| 6276 | [`v6276`](https://github.com/DCurrent/openbor/tree/v6276) | 2018-07-09 | its own (extra) |
+| 6291 | [`v6291`](https://github.com/DCurrent/openbor/tree/v6291) | 2018-07-11 | its own (extra) |
+| 6297 | [`v6297`](https://github.com/DCurrent/openbor/tree/v6297) | 2018-07-13 | its own (extra) |
+| 6315 | [`v6315`](https://github.com/DCurrent/openbor/tree/v6315) | 2018-07-15 | its own (extra) |
+| 6325 | [`v6325`](https://github.com/DCurrent/openbor/tree/v6325) | 2018-07-16 | its own (extra) |
+| 6330 | [`v6330`](https://github.com/DCurrent/openbor/tree/v6330) | 2018-07-19 | its own (extra) |
+| 6384 | [`v6384`](https://github.com/DCurrent/openbor/tree/v6384) | 2018-08-07 | its own (extra) |
+| 6385 | [`v6385`](https://github.com/DCurrent/openbor/tree/v6385) | 2018-08-08 | its own (extra) |
+| 6390 | [`6390`](https://github.com/DCurrent/openbor/tree/6390) | 2018-08-14 | alias of **6391** (same engine sources) |
+| 7142 | [`v7142`](https://github.com/DCurrent/openbor/tree/v7142) | 2019-12-08 | its own (extra) |
+| 7530 | [`v7530`](https://github.com/DCurrent/openbor/tree/v7530) | 2023-12-31 | its own (extra) |
+| 7533 | [`v7533`](https://github.com/DCurrent/openbor/tree/v7533) | 2024-01-01 | alias of **7530** (same engine sources) |
+
 Each extra engine is upstream's `engine/` of that tag with the core's
 `LIBRETRO` changes carried over from the nearest main engine
 (`tools/import_engine.py`: a three-way merge, the conflicting hunks resolved
 to the tag's code and the essential changes re-applied: path, input,
 packfile, sound, error reporting).
+
+## FAB extensions (engine `8025_webm`)
+
+`8025_webm` adds **FAB**, native script functions for script-driven mods
+whose per-frame work is too heavy for the interpreter (full reference:
+[`engines/8025/fab/README.md`](engines/8025/fab/README.md)). Every function
+is new (`fab_*`), so existing mods are unaffected; paks whose scripts call
+them are started with `8025_webm` automatically. The old names of the same
+functions (`sab_*`, from when the extensions were called SAB) still work:
+[`engines/8025/sab`](engines/8025/sab/README.md).
+
+| Group | Functions | What for |
+|---|---|---|
+| Profiler | `fab_profile(on)`, `fab_profile_dump(n)` | time spent per script and native function, written to the log |
+| Navigation map | `fab_nav_load`, `fab_nav_free`, `fab_nav_sample`, `fab_nav_floor`, `fab_nav_raycast`, `fab_nav_patch`, `fab_nav_path` | a free walkable area (z intervals per x column) loaded from the pak: nearest walkable point, floor height, line-of-walk tests, switchable patches, first corner of a shortest path |
+| Camera | `fab_camera(on, x, y)` | the engine's scroll position set by the script every frame |
+| Game | `fab_quit()`, `fab_rumble(port, msec)` | quit to the frontend from a menu; pad vibration (when the core's rumble option is on) |
+| Post effects | `fab_postfx_load`, `fab_postfx`, `fab_postfx_post`, `fab_postfx_bloom`, `fab_postfx_flare`, `fab_postfx_vignette`, `fab_postfx_grayscale`, `fab_postfx_bullet`, `fab_postfx_lofi`, `fab_postfx_screenquad`, `fab_postfx_zsplit` | colour grading of the level (3-D LUTs, per-channel curves), bloom with an anamorphic flare, vignette, greyscale, a letterboxed "bullet time" look, a low-colour palette, a noise-dissolve fade; what is queued above the split z (HUD, texts) is drawn unchanged |
+| Scrolling backgrounds | `fab_scroll_load`, `fab_scroll_frame`, `fab_scroll_active`, `fab_scroll_show`, `fab_scroll_offset`, `fab_scroll_anim`, `fab_scroll_alpha`, `fab_scroll_uv`, `fab_scroll_fx` | layered, recycled scenery drawn at its place in the sprite queue (endless roads, parallax, animated pieces, texture scrolling, three native pixel-shader effects) |
+
+The engine also runs faster with FAB for every mod: an O(1) script
+`free()`, no platform scans when no model has platforms, and an indexed pak
+table (opening a file in a pak of tens of thousands of files costs nothing).
 
 ## Downloads
 
