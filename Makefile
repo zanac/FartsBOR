@@ -2,6 +2,8 @@
 #
 #   make                       build for the host (Linux/BSD, macOS, Windows/MinGW)
 #   make ENGINES="6391 7555"   choose the engine versions to include
+#   make ENGINES_EXTRA="4456 7142"  add extra engines (tools/engines_extra.txt;
+#                              ENGINES_EXTRA=all: every one); manual choice only
 #   make platform=win          cross/MinGW build
 #   make DEBUG=1               unoptimised build with symbols
 #   make SYSTEM_ZLIB=1 SYSTEM_LIBPNG=1 SYSTEM_VORBIS=1
@@ -68,7 +70,7 @@ endif
 include Makefile.common
 
 # WebM playback (engine 8025_webm) decodes in threads (Win32 threads on Windows)
-ifneq ($(filter 8025_webm,$(ENGINES)),)
+ifneq ($(filter 8025_webm,$(ENGINES_BUILT)),)
    ifneq ($(platform), win)
       LIBS += -lpthread
    endif
@@ -131,7 +133,7 @@ endif
 endef
 
 ENGINE_OBJECTS :=
-$(foreach e,$(ENGINES),$(eval $(call ENGINE_RULES,$(e))))
+$(foreach e,$(ENGINES_BUILT),$(eval $(call ENGINE_RULES,$(e))))
 
 all: $(TARGET)
 
@@ -142,7 +144,7 @@ $(OBJDIR)/%.o: %.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
--include $(OBJECTS:.o=.d) $(foreach e,$(ENGINES),$(ENGINE_$(e)_OBJECTS:.o=.d))
+-include $(OBJECTS:.o=.d) $(foreach e,$(ENGINES_BUILT),$(ENGINE_$(e)_OBJECTS:.o=.d))
 
 # ---------------------------------------------------------------------------
 # Standalone program: the core's objects + the SDL2 host (standalone/main.c)

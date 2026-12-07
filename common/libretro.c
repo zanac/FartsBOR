@@ -51,28 +51,24 @@ typedef const ob_engine *(*engine_accessor)(void);
 /* id: upstream build (detection vocabulary, data directory);
  * name: engine name in the core option and in pak tags (pak_tag.h);
  * webm: built with WebM video playback (preferred for paks with videos) */
-static const struct { int id; const char *name; int webm; engine_accessor get; } engines[] = {
-#ifdef HAVE_ENGINE_3711
-    { 3711, "3711", 0, ob_engine_3711 },
-#endif
-#ifdef HAVE_ENGINE_4153
-    { 4153, "4153", 0, ob_engine_4153 },
-#endif
-#ifdef HAVE_ENGINE_6391
-    { 6391, "6391", 0, ob_engine_6391 },
-#endif
-#ifdef HAVE_ENGINE_7555
-    { 7555, "7555", 0, ob_engine_7555 },
-#endif
-#ifdef HAVE_ENGINE_7735
-    { 7735, "7735", 0, ob_engine_7735 },
-#endif
-#ifdef HAVE_ENGINE_8025
-    { 8025, "8025", 0, ob_engine_8025 },
-#endif
-#ifdef HAVE_ENGINE_8025_webm
-    { 8025, "8025_webm", 1, ob_engine_8025_webm },
-#endif
+/* extra: an extra engine (tools/engines_extra.txt), only chosen by hand:
+ * the core option or a file name tag, never detected nor a fallback */
+#define OB_ENGINE_DECLS
+#include "engine_table.h"
+#undef OB_ENGINE_DECLS
+static const struct { int id; const char *name; int webm; int extra; engine_accessor get; } engines[] = {
+#define OB_ENGINE_TABLE
+#include "engine_table.h"
+#undef OB_ENGINE_TABLE
+};
+#define MAX_ENGINES 64
+
+/* tag names whose engine is another build (same sources) */
+static const struct { const char *name, *engine; } engine_aliases[] = {
+#define OB_ENGINE_ALIASES
+#include "engine_table.h"
+#undef OB_ENGINE_ALIASES
+    { NULL, NULL }
 };
 #define NUM_ENGINES ((int)(sizeof(engines) / sizeof(engines[0])))
 
@@ -99,7 +95,7 @@ static bool have_bitmasks;
 enum { ENGINE_NONE, ENGINE_RUNNING, ENGINE_EXITED };
 
 static const ob_engine *engine;            /* engine in use */
-static int engine_used[16];                /* engines already started (single use each) */
+static int engine_used[MAX_ENGINES];                /* engines already started (single use each) */
 static cothread_t main_thread;
 static cothread_t engine_thread;
 static int engine_state = ENGINE_NONE;
@@ -319,6 +315,8 @@ static void engine_entry(void)
 static int engine_by_name(const char *name)
 {
     int i;
+    for (i = 0; engine_aliases[i].name; i++)
+        if (!strcasecmp(engine_aliases[i].name, name)) name = engine_aliases[i].engine;
     for (i = 0; i < NUM_ENGINES; i++)
         if (!strcasecmp(engines[i].name, name)) return i;
     return -1;
@@ -418,7 +416,7 @@ static const uint32_t *apply_gamma(const uint32_t *fb, int w, int h)
 
 static void set_core_options(void)
 {
-    static char engine_values[256];
+    static char engine_values[1024];
     static struct retro_variable vars[5];
     int i;
 
@@ -595,7 +593,7 @@ static int engine_for_build(int id, int want_webm)
 {
     int i, found = -1;
     for (i = 0; i < NUM_ENGINES; i++)
-        if (engines[i].id == id)
+        if (engines[i].id == id && !engines[i].extra)
         {
             if (engines[i].webm == want_webm) return i;
             if (found < 0) found = i;
@@ -690,7 +688,7 @@ RETRO_API bool retro_load_game(const struct retro_game_info *game)
 {
     enum retro_pixel_format fmt = RETRO_PIXEL_FORMAT_XRGB8888;
     static char root_dir[PATH_LEN], paks_dir[PATH_LEN];
-    int order[16], cand[16], ncand = 0, n = 0, i, forced, first = -1;
+    int order[MAX_ENGINES], cand[MAX_ENGINES], ncand = 0, n = 0, i, forced, first = -1;
     ob_detect_result det;
     char msg[600], tag[32];
 
@@ -723,17 +721,21 @@ RETRO_API bool retro_load_game(const struct retro_game_info *game)
         if (forced >= 0)
             core_log(RETRO_LOG_INFO, "Engine %s selected by the file name tag.\n", engines[forced].name);
         else
-            core_log(RETRO_LOG_WARN, "Unknown engine '%s' in the file name tag, detecting.\n", tag);
+        {
+            core_log(RETRO_LOG_WARN, "Engine '%s' of the file name tag is not in this core, detecting.\n", tag);
+            snprintf(msg, sizeof(msg), "OpenBOR: engine %s is not in this core, detecting", tag);
+            show_message(msg, 300);
+        }
     }
 
     if (forced >= 0)
         order[n++] = forced;
     else
     {
-        int ids[16], nids = 0;
-        /* one engine per upstream build, oldest first */
+        int ids[MAX_ENGINES], nids = 0;
+        /* one engine per upstream build, oldest first (main engines only) */
         for (i = 0; i < NUM_ENGINES; i++)
-            if (!nids || ids[nids - 1] != engines[i].id)
+            if (!engines[i].extra && (!nids || ids[nids - 1] != engines[i].id))
                 ids[nids++] = engines[i].id;
         ob_detect_version(game->path, ids, nids, &det);
         for (ncand = 0; ncand < nids; ncand++)
