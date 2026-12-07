@@ -37,6 +37,37 @@ commands, script functions and constants that older engines reject, and older
 mods can behave differently on newer engines. That is why players keep
 several OpenBOR executables around; this core does the choosing for them.
 
+### Extra engines
+
+Every other tagged upstream build (DCurrent/openbor v4432 … v6385, v7142,
+v7530; the development snapshot v6510-dev is left out) can be built into the
+core too, one by one or all together
+([`tools/engines_extra.txt`](tools/engines_extra.txt)):
+
+```sh
+make ENGINES_EXTRA="4456 7142"   # some of them
+make ENGINES_EXTRA=all           # all of them (36 engines more)
+```
+
+Extra engines are **never auto-detected nor tried as a fallback**: they are
+used only when chosen by hand, with the `Engine version` core option or a
+file name tag (`Mod [ob4456].pak`). A tag naming an engine the core was not
+built with falls back to detection, with an on-screen message. Six tags have
+the same engine sources as another build and are aliases of it
+(4699 and 4701 → 4696, 6240 and 6245 → 6238, 6390 → 6391, 7533 → 7530);
+6203 crashes when it joins model scripts (an upstream bug fixed days later)
+and stands for 6212. Their tags work too.
+
+Boot tests with real mods (`test/boot_test.sh`: the engine forced by the
+file name tag, models loaded, a level entered, clean unload) are in
+[`docs/engine-tests.md`](docs/engine-tests.md).
+
+Each extra engine is upstream's `engine/` of that tag with the core's
+`LIBRETRO` changes carried over from the nearest main engine
+(`tools/import_engine.py`: a three-way merge, the conflicting hunks resolved
+to the tag's code and the essential changes re-applied: path, input,
+packfile, sound, error reporting).
+
 ## Downloads
 
 Releases (GitHub *Releases* page of this repository) hold one zip per build,
@@ -250,6 +281,8 @@ make                          # core: Linux/BSD -> openbor_libretro.so, macOS ->
 make platform=win             # core: MinGW     -> openbor_libretro.dll
 make standalone               # program: openbor (SDL2 from sdl2-config)
 make ENGINES="6391 7555"      # choose the engine versions to include
+make ENGINES_EXTRA="4456 7142"  # add extra engines (manual choice only)
+make ENGINES_EXTRA=all        # every extra engine (see "Extra engines")
 make DEBUG=1                  # -O0 -g
 make SYSTEM_ZLIB=1 SYSTEM_LIBPNG=1 SYSTEM_VORBIS=1   # use system libraries
 make ENGINES="6391 8025"      # without 8025_webm: no threads, no libvpx
