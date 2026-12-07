@@ -13,6 +13,7 @@ Mods used (the closest available to each build):
 
 | mod | made for |
 |---|---|
+| *Streets of Rage Z Megamix* 1.8 | v3.0 Build 3373 |
 | *The City of Kaos* 0.1 | v3.0 Build 4453 |
 | *Super Final Fight Gold Plus* Rev. 3 | v3.0 Build 4153 |
 | *Final Fight: Revival of Rage* | 2018 (needs ≥ 6315 animations) |
@@ -23,7 +24,7 @@ Mods used (the closest available to each build):
 
 | engine | upstream | mod | result |
 |---|---|---|---|
-| 3711 | 2012-07-04 | — | **not tested**: no mod of that era (SFFG needs newer script functions: "Can't compile script") |
+| 3711 | 2012-07-04 | Streets of Rage Z Megamix | boots (on 4153 the same mod is refused: a script that build no longer compiles) |
 | 4153 | 2015-04-23 | Super Final Fight Gold Plus | boots |
 | 6391 | 2018-08-21 | Final Fight: Revival of Rage | boots |
 | 7555 | 2024-01-09 | Mighty Final Fight Forever | boots |
@@ -78,6 +79,6 @@ needs (the mod was made for a newer build): the engine stops with its
 message on screen and the core reports it, as with a standalone OpenBOR of
 that build.
 
-Still to test with a mod of their own era: 3711, 8025 / 8025_webm (a PNG
-mod), and, for a second opinion, the 5134 … 6297 builds with a mod of
+Still to test with a mod of their own era: 8025 / 8025_webm (a PNG mod),
+and, for a second opinion, the 5134 … 6297 builds with a mod of
 May–July 2018.
