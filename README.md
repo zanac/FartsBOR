@@ -9,6 +9,17 @@ retro-gaming system like Batocera, needs a single core for all of them. It
 is an independent project, not affiliated with nor endorsed by the OpenBOR
 Team or Senile Team; the engines' code is theirs, under OpenBOR's licence.
 
+### Why a fork
+
+OpenBOR mods are tied to the engine build they were made with, so players and
+retro-gaming systems end up keeping several OpenBOR executables. A single
+libretro core that carries many official builds and picks the right one for
+each mod was proposed to the OpenBOR team; on the ChronoCrash forum
+([thread](https://www.chronocrash.com/forum/posts/116878/)) the team said that it does not intend to support a multi-version core and that new
+engine code will not be published. FartsBOR therefore goes on as an
+independent fork, built only from the engine code OpenBOR has released under
+its licence, for the players and systems that want one core for every mod.
+
 It comes in two forms built from the same code:
 
 * a [libretro](https://www.libretro.com/) **core** (`fartsbor_libretro.so` /
