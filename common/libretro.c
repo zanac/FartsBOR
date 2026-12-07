@@ -1,5 +1,5 @@
 /*
- * OpenBOR multi-engine libretro core - libretro entry points.
+ * FartsBOR (OpenBOR multi-engine) libretro core - libretro entry points.
  *
  * Several OpenBOR engine versions are linked into the core (see ob_api.h).
  * One is chosen per game: by the "Engine version" core option, by an
@@ -137,9 +137,9 @@ static void core_log(int level, const char *fmt, ...)
     vsnprintf(buf, sizeof(buf), fmt, ap);
     va_end(ap);
     if (log_cb)
-        log_cb((enum retro_log_level)level, "[OpenBOR] %s", buf);
+        log_cb((enum retro_log_level)level, "[FartsBOR] %s", buf);
     else
-        fprintf(stderr, "[OpenBOR] %s", buf);
+        fprintf(stderr, "[FartsBOR] %s", buf);
 }
 
 static void show_message(const char *msg, unsigned frames)
@@ -500,7 +500,7 @@ RETRO_API void retro_deinit(void)
 RETRO_API void retro_get_system_info(struct retro_system_info *info)
 {
     memset(info, 0, sizeof(*info));
-    info->library_name     = "OpenBOR";
+    info->library_name     = "FartsBOR";
 #ifndef GIT_VERSION
 #define GIT_VERSION ""
 #endif
@@ -532,7 +532,7 @@ RETRO_API void retro_reset(void)
 {
     /* OpenBOR keeps a lot of global state that cannot be reinitialised
      * without restarting the process; reset is not supported. */
-    show_message("OpenBOR: reset is not supported, reload the content instead", 180);
+    show_message("FartsBOR: reset is not supported, reload the content instead", 180);
 }
 
 static void set_input_descriptors(void)
@@ -723,7 +723,7 @@ RETRO_API bool retro_load_game(const struct retro_game_info *game)
         else
         {
             core_log(RETRO_LOG_WARN, "Engine '%s' of the file name tag is not in this core, detecting.\n", tag);
-            snprintf(msg, sizeof(msg), "OpenBOR: engine %s is not in this core, detecting", tag);
+            snprintf(msg, sizeof(msg), "FartsBOR: engine %s is not in this core, detecting", tag);
             show_message(msg, 300);
         }
     }
@@ -763,16 +763,16 @@ RETRO_API bool retro_load_game(const struct retro_game_info *game)
         {
             if (i > 0)
             {
-                snprintf(msg, sizeof(msg), "OpenBOR: using engine %s", engine->id);
+                snprintf(msg, sizeof(msg), "FartsBOR: using engine %s", engine->id);
                 show_message(msg, 240);
             }
             return true;
         }
         core_log(RETRO_LOG_WARN, "Engine %s could not load the game: %s\n", engines[idx].name, last_error);
-        snprintf(msg, sizeof(msg), "OpenBOR %s: %s", engines[idx].name, last_error);
+        snprintf(msg, sizeof(msg), "FartsBOR %s: %s", engines[idx].name, last_error);
     }
 
-    show_message(msg[0] ? msg : "OpenBOR: no engine could load this game", 600);
+    show_message(msg[0] ? msg : "FartsBOR: no engine could load this game", 600);
     engine = NULL;
     return false;
 }

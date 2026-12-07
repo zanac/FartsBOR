@@ -9,14 +9,14 @@
 #   make SYSTEM_ZLIB=1 SYSTEM_LIBPNG=1 SYSTEM_VORBIS=1
 #                              link against system libraries instead of deps/
 #   make standalone            the same engines as a program with an SDL2
-#                              host (no frontend needed): openbor / openbor.exe,
+#                              host (no frontend needed): fartsbor / fartsbor.exe,
 #                              engine chosen with --engine (standalone/main.c);
 #                              SDL2_CONFIG=<path to sdl2-config> for another SDL2
 #                              (Windows: linked statically, one .exe)
 
 CORE_DIR := .
 .DEFAULT_GOAL := all
-TARGET_NAME := openbor
+TARGET_NAME := fartsbor
 
 ifeq ($(platform),)
    platform = unix

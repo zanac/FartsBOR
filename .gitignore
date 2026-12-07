@@ -6,6 +6,6 @@
 test/frontend
 obj/
 __pycache__/
-/openbor
-/openbor.exe
+/fartsbor
+/fartsbor.exe
 deps/sdl2-mingw/

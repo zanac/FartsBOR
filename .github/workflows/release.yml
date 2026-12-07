@@ -2,10 +2,10 @@
 #
 # Builds, each in its own zip with the README, the licence and the portable
 # build script (build.sh):
-#   openbor_libretro-linux-x86_64.zip   the libretro core (+ .info)
-#   openbor_libretro-linux-aarch64.zip  the libretro core (+ .info), built on an ARM runner
-#   openbor-standalone-windows-x86_64.zip   openbor.exe (SDL2 linked in: one file)
-#   openbor-standalone-linux-x86_64.zip     openbor (needs the system's SDL2)
+#   fartsbor_libretro-linux-x86_64.zip   the libretro core (+ .info)
+#   fartsbor_libretro-linux-aarch64.zip  the libretro core (+ .info), built on an ARM runner
+#   fartsbor-standalone-windows-x86_64.zip   fartsbor.exe (SDL2 linked in: one file)
+#   fartsbor-standalone-linux-x86_64.zip     fartsbor (needs the system's SDL2)
 # and publishes them as a GitHub release named after the "version" input
 # (empty: <date>-<commit>).
 name: Release
@@ -45,12 +45,12 @@ jobs:
       - name: Package
         run: |
           mkdir -p dist/core
-          cp openbor_libretro.so openbor_libretro.info README.md LICENSE build.sh dist/core/
-          (cd dist/core && zip -9 ../openbor_libretro-linux-${{ matrix.arch }}.zip *)
-          if [ -f openbor ]; then
+          cp fartsbor_libretro.so fartsbor_libretro.info README.md LICENSE build.sh dist/core/
+          (cd dist/core && zip -9 ../fartsbor_libretro-linux-${{ matrix.arch }}.zip *)
+          if [ -f fartsbor ]; then
             mkdir -p dist/standalone
-            cp openbor README.md LICENSE build.sh dist/standalone/
-            (cd dist/standalone && zip -9 ../openbor-standalone-linux-${{ matrix.arch }}.zip *)
+            cp fartsbor README.md LICENSE build.sh dist/standalone/
+            (cd dist/standalone && zip -9 ../fartsbor-standalone-linux-${{ matrix.arch }}.zip *)
           fi
       - uses: actions/upload-artifact@v4
         with:
@@ -65,13 +65,13 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y gcc-mingw-w64-x86-64
-      - name: Standalone (openbor.exe)
+      - name: Standalone (fartsbor.exe)
         run: ./build.sh win-standalone
       - name: Package
         run: |
           mkdir -p dist/standalone
-          cp openbor.exe README.md LICENSE build.sh dist/standalone/
-          (cd dist/standalone && zip -9 ../openbor-standalone-windows-x86_64.zip *)
+          cp fartsbor.exe README.md LICENSE build.sh dist/standalone/
+          (cd dist/standalone && zip -9 ../fartsbor-standalone-windows-x86_64.zip *)
       - uses: actions/upload-artifact@v4
         with:
           name: windows-x86_64

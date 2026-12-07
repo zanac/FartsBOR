@@ -4,10 +4,10 @@
 #
 #   ./build.sh                     native core build (Linux, macOS, MSYS2/MinGW)
 #   ./build.sh win                 cross build of the core for Windows (x86_64-w64-mingw32-gcc)
-#   ./build.sh standalone          native standalone program "openbor" (needs SDL2:
+#   ./build.sh standalone          native standalone program "fartsbor" (needs SDL2:
 #                                  sdl2-config on the PATH, or SDL2_CONFIG=...)
 #   ./build.sh win-standalone [SDL2-devel-mingw dir]
-#                                  cross build of openbor.exe (SDL2 linked statically);
+#                                  cross build of fartsbor.exe (SDL2 linked statically);
 #                                  without a directory SDL2's MinGW development
 #                                  package (version $SDL2_VERSION) is downloaded
 #                                  into deps/sdl2-mingw
@@ -48,10 +48,10 @@ case "$1" in
     [ -n "$2" ] || { echo "usage: $0 test <game.pak>"; exit 1; }
     make -j"$JOBS"
     ${CC:-cc} -O1 -Wall -Ideps/libretro-common/include -o test/frontend test/frontend.c -ldl -lm
-    OUT=${TMPDIR:-/tmp}/openbor-libretro-test
+    OUT=${TMPDIR:-/tmp}/fartsbor-libretro-test
     rm -rf "$OUT"
     # wait for the title screen, press Start, then pick "Quit" (4x Down + Start)
-    ./test/frontend ./openbor_libretro.so "$2" "$OUT" 4000 \
+    ./test/frontend ./fartsbor_libretro.so "$2" "$OUT" 4000 \
         500:0:START:6 600:0:DOWN 640:0:DOWN 680:0:DOWN 720:0:DOWN 780:0:START:6 \
         dump=450,560,700
     echo "Frames and audio written to $OUT"

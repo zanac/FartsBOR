@@ -11,9 +11,9 @@ Team or Senile Team; the engines' code is theirs, under OpenBOR's licence.
 
 It comes in two forms built from the same code:
 
-* a [libretro](https://www.libretro.com/) **core** (`openbor_libretro.so` /
+* a [libretro](https://www.libretro.com/) **core** (`fartsbor_libretro.so` /
   `.dll` / `.dylib`) for RetroArch and other libretro frontends;
-* a **standalone program** (`openbor`, `openbor.exe`) that needs no frontend:
+* a **standalone program** (`fartsbor`, `fartsbor.exe`) that needs no frontend:
   a small SDL2 host around the same core, with the engine chosen on the
   command line.
 
@@ -82,14 +82,14 @@ each with this README, the licence and the portable build script:
 
 | File | Contents |
 |---|---|
-| `openbor_libretro-linux-x86_64.zip` | the core for Linux x86_64 (+ `openbor_libretro.info`) |
-| `openbor_libretro-linux-aarch64.zip` | the core for Linux aarch64 (ARM 64-bit boards and handhelds) |
-| `openbor-standalone-windows-x86_64.zip` | `openbor.exe`: one file, SDL2 built in |
-| `openbor-standalone-linux-x86_64.zip` | `openbor`: needs the system's SDL2 (`libsdl2-2.0-0`) |
+| `fartsbor_libretro-linux-x86_64.zip` | the core for Linux x86_64 (+ `fartsbor_libretro.info`) |
+| `fartsbor_libretro-linux-aarch64.zip` | the core for Linux aarch64 (ARM 64-bit boards and handhelds) |
+| `fartsbor-standalone-windows-x86_64.zip` | `fartsbor.exe`: one file, SDL2 built in |
+| `fartsbor-standalone-linux-x86_64.zip` | `fartsbor`: needs the system's SDL2 (`libsdl2-2.0-0`) |
 
 ## Usage as a libretro core
 
-Copy `openbor_libretro.so` (and `openbor_libretro.info` into the frontend's
+Copy `fartsbor_libretro.so` (and `fartsbor_libretro.info` into the frontend's
 info folder) and load a mod's `.pak` file as content.
 
 ### How the engine is chosen
@@ -189,7 +189,7 @@ scaling and frame rate limits are the frontend's.
 ## Usage as a standalone program
 
 ```
-openbor [options] <game.pak>
+fartsbor [options] <game.pak>
   --engine <name>   auto (default) or a version of --list-engines
   --list-engines    print the engine versions built in
   --fullscreen      start in fullscreen (F11 / Alt+Enter toggle)
@@ -203,9 +203,9 @@ openbor [options] <game.pak>
 Examples:
 
 ```sh
-openbor "Paks/SORX [ob8025_webm].pak"          # engine from the file-name tag
-openbor --engine 6391 --fullscreen MyMod.pak   # force build 6391
-openbor.exe --list-engines
+fartsbor "Paks/SORX [ob8025_webm].pak"          # engine from the file-name tag
+fartsbor --engine 6391 --fullscreen MyMod.pak   # force build 6391
+fartsbor.exe --list-engines
 ```
 
 `--engine` is the core's *Engine version* option: `auto` picks the engine
@@ -237,7 +237,7 @@ shoulders = L / R, triggers = L2 / R2) and rumble. The keyboard drives
 player 1 as well. The window keeps the game's aspect ratio (black borders)
 and scales it with nearest-neighbour filtering.
 
-The console window of `openbor.exe` shows the engine choice and the errors;
+The console window of `fartsbor.exe` shows the engine choice and the errors;
 the engine's own log is in `OpenBOR/<engine>/Logs/` next to the program.
 
 ## Streets of Rage X
@@ -284,9 +284,9 @@ compiler, `make` and binutils (`ld -r`, `objcopy`). The standalone program
 also needs SDL2 (development package, `sdl2-config`).
 
 ```sh
-make                          # core: Linux/BSD -> openbor_libretro.so, macOS -> .dylib
-make platform=win             # core: MinGW     -> openbor_libretro.dll
-make standalone               # program: openbor (SDL2 from sdl2-config)
+make                          # core: Linux/BSD -> fartsbor_libretro.so, macOS -> .dylib
+make platform=win             # core: MinGW     -> fartsbor_libretro.dll
+make standalone               # program: fartsbor (SDL2 from sdl2-config)
 make ENGINES="6391 7555"      # choose the engine versions to include
 make ENGINES_EXTRA="4456 7142"  # add extra engines (manual choice only)
 make ENGINES_EXTRA=all        # every extra engine (see "Extra engines")
@@ -309,7 +309,7 @@ core and the program share them.
 ./build.sh                        # the core, native (Linux, macOS, MSYS2/MinGW)
 ./build.sh win                    # the core for Windows, MinGW cross build
 ./build.sh standalone             # the program, native (needs SDL2)
-./build.sh win-standalone [dir]   # openbor.exe, MinGW cross build: SDL2's MinGW
+./build.sh win-standalone [dir]   # fartsbor.exe, MinGW cross build: SDL2's MinGW
                                   # development package (dir, or downloaded into
                                   # deps/sdl2-mingw) linked statically: one .exe,
                                   # a console program depending on system DLLs only
@@ -329,8 +329,8 @@ parallel:
 
 * the core for Linux x86_64 (Ubuntu 22.04, so it runs on glibc 2.35 and
   newer) and for Linux aarch64 (on an ARM runner);
-* `openbor.exe` for Windows x86_64 (MinGW cross build, SDL2 static);
-* `openbor` for Linux x86_64;
+* `fartsbor.exe` for Windows x86_64 (MinGW cross build, SDL2 static);
+* `fartsbor` for Linux x86_64;
 
 and publishes them as a GitHub release named after the version (the zips
 of *Downloads* above).

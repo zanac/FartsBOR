@@ -1,11 +1,11 @@
 /*
- * OpenBOR multi-engine standalone: the libretro core linked into a small
+ * FartsBOR (OpenBOR multi-engine) standalone: the libretro core linked into a small
  * SDL2 host (window, audio, keyboard and game controllers), no frontend
  * needed. The host answers the core's environment calls itself, so the
  * game runs exactly as in the core; the engine version is chosen on the
  * command line (core option "openbor_engine").
  *
- *   openbor [options] <game.pak>
+ *   fartsbor [options] <game.pak>
  *
  *   --engine <name>   auto (default: the pak's file-name tag, then
  *                     detection) or one of --list-engines
@@ -351,7 +351,7 @@ static void handle_events(void)
 static void usage(const char *argv0)
 {
     fprintf(stderr,
-            "OpenBOR multi-engine standalone\n\n"
+            "FartsBOR (OpenBOR multi-engine) standalone\n\n"
             "usage: %s [options] <game.pak>\n\n"
             "  --engine <name>   auto (default) or a version of --list-engines\n"
             "  --list-engines    print the engine versions built in\n"
@@ -465,7 +465,7 @@ int main(int argc, char **argv)
     if (!save_dir[0])
         default_save_dir();
 
-    window = SDL_CreateWindow("OpenBOR", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 640, 480,
+    window = SDL_CreateWindow("FartsBOR", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 640, 480,
                               SDL_WINDOW_RESIZABLE | (opt_fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0));
     renderer = window ? SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED) : NULL;
     if (!renderer && window)
@@ -506,7 +506,7 @@ int main(int argc, char **argv)
         const char *bs = strrchr(pak, '\\');
         if (bs && (!name || bs > name))
             name = bs;
-        snprintf(title, sizeof(title), "OpenBOR - %s", name ? name + 1 : pak);
+        snprintf(title, sizeof(title), "FartsBOR - %s", name ? name + 1 : pak);
         SDL_SetWindowTitle(window, title);
     }
 
