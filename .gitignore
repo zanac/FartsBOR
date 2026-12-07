@@ -1,0 +1,13 @@
+*.o
+*.tmp
+*.so
+*.dll
+*.dylib
+test/frontend
+obj/
+__pycache__/
+/fartsbor
+/fartsbor.exe
+deps/sdl2-mingw/
+/fartsbor_full
+/fartsbor_full.exe
