@@ -22,6 +22,12 @@ files are all inside `#ifdef FAB`: `openborscript.c` (include, `free()`,
 `openbor.c` (camera, after `update_scroller()`), `source/gamelib/spriteq.c`
 (a queue entry that calls a C function: `spriteq_add_callback`).
 
+
+**AnyBOR names.** Every `fab_*` function is also registered as `any_*`, the
+name the same functions have in AnyBOR's 8023 engine
+(`src/engines/8023/any`): a mod that calls the `any_*` names runs on both
+cores, and the auto-detection counts them as FAB calls.
+
 ## Engine change: O(1) `free()`
 
 Stock 8025 finds a freed allocation with a linear scan of the script heap

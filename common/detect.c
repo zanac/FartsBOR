@@ -51,7 +51,7 @@ typedef struct
     unsigned char *fcat;
     int nfiles, fcap;
     char **userfuncs;      /* functions defined by the mod's scripts */
-    int fab_calls;         /* calls of FAB extension functions (fab_*, or their old sab_* names) */
+    int fab_calls;         /* calls of FAB extension functions (fab_*, their AnyBOR names any_*, or their old sab_* names) */
     int nuser, ucap;
     int video_wxh;         /* video.txt uses "video WxH" */
 } scan_t;
@@ -420,7 +420,7 @@ static void scan_script(scan_t *s, const char *src)
                 if (!strcmp(prev, "void") || !strcmp(prev, "int") || !strcmp(prev, "float") ||
                     !strcmp(prev, "char") || !strcmp(prev, "long") || !strcmp(prev, "double"))
                     add_userfunc(s, word);
-                else if (!strncmp(word, "fab_", 4) || !strncmp(word, "sab_", 4))
+                else if (!strncmp(word, "fab_", 4) || !strncmp(word, "any_", 4) || !strncmp(word, "sab_", 4))
                     s->fab_calls++;     /* FAB extensions: engine 8025_webm only */
                 else
                     add_token(s, CAT_BUILTIN, word);
@@ -692,7 +692,7 @@ void ob_detect_version(const char *pak_path, const int *ids, int count, ob_detec
             if (ids[v] == 8025)
             {
                 out->version = 8025;
-                snprintf(out->reason, sizeof(out->reason), "the scripts call %d FAB extension functions (fab_*/sab_*)",
+                snprintf(out->reason, sizeof(out->reason), "the scripts call %d FAB extension functions (fab_*/any_*/sab_*)",
                          s.fab_calls);
             }
 
